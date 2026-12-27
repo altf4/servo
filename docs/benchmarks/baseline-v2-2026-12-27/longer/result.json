@@ -1,0 +1,81 @@
+{
+  "analysis": "Candidate wins 1, losses 0, draws and unfinished 0.5. 5000 four-game deal bootstraps, seed 42.",
+  "combined": {
+    "archetype_w_l_d_unfinished": {
+      "Aggro": [
+        70,
+        28,
+        0,
+        2
+      ],
+      "Combo": [
+        46,
+        40,
+        0,
+        14
+      ],
+      "Control": [
+        30,
+        51,
+        0,
+        19
+      ],
+      "Midrange": [
+        63,
+        33,
+        0,
+        4
+      ],
+      "Ramp": [
+        42,
+        43,
+        0,
+        15
+      ],
+      "Tempo": [
+        63,
+        26,
+        0,
+        11
+      ]
+    },
+    "draws": 0,
+    "finished_games_per_second": 1.4878138053058212,
+    "finished_score": 0.5869158878504673,
+    "games": 600,
+    "guard_passes": 237,
+    "losses": 221,
+    "opponent": "smoke",
+    "reasons": {
+      "cpu_limit": 54,
+      "stalled:explore": 1,
+      "stalled:priority": 4,
+      "stalled:replacement": 1,
+      "turn_limit": 5
+    },
+    "score_and_95pct": [
+      0.5775,
+      0.5491666666666667,
+      0.6066666666666667
+    ],
+    "score_if_unfinished_lost": 0.5233333333333333,
+    "seconds": 359.588006303,
+    "steps": 292021,
+    "steps_per_second": 812.0988322228246,
+    "unfinished": 65,
+    "wins": 314
+  },
+  "coverage": null,
+  "cpu_seconds_per_game": 12,
+  "input": "servo/docs/benchmarks/baseline-v2-2026-12-27/run/schedule.json",
+  "pairs": 150,
+  "replay": true,
+  "rules": "Constructed",
+  "rustmage_catalog": "2a3e1cf3d56f9a2900de6e9e3866a11bbe82de3596dbab9db9ec590893cab7de",
+  "same_step_limit": 120,
+  "schema": 256,
+  "seed": null,
+  "step_limit": 2000,
+  "turn_limit": 40,
+  "workers": 48
+}

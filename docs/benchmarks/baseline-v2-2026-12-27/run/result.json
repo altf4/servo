@@ -1,0 +1,345 @@
+{
+  "analysis": "Candidate wins 1, losses 0, draws and unfinished 0.5. 5000 four-game deal bootstraps, seed 42.",
+  "combat": {
+    "archetype_w_l_d_unfinished": {
+      "Aggro": [
+        60,
+        33,
+        1,
+        6
+      ],
+      "Combo": [
+        32,
+        46,
+        1,
+        21
+      ],
+      "Control": [
+        30,
+        50,
+        0,
+        20
+      ],
+      "Midrange": [
+        60,
+        28,
+        0,
+        12
+      ],
+      "Ramp": [
+        36,
+        42,
+        0,
+        22
+      ],
+      "Tempo": [
+        48,
+        36,
+        0,
+        16
+      ]
+    },
+    "draws": 2,
+    "finished_games_per_second": 5.0911831394721405,
+    "finished_score": 0.5308151093439364,
+    "games": 600,
+    "guard_passes": 96,
+    "losses": 235,
+    "opponent": "defense",
+    "reasons": {
+      "cpu_limit": 96,
+      "turn_limit": 1
+    },
+    "score_and_95pct": [
+      0.5258333333333334,
+      0.5133333333333333,
+      0.54
+    ],
+    "score_if_unfinished_lost": 0.445,
+    "seconds": 98.798253023,
+    "steps": 252598,
+    "steps_per_second": 2556.7051265693513,
+    "unfinished": 97,
+    "wins": 266
+  },
+  "combined": {
+    "archetype_w_l_d_unfinished": {
+      "Aggro": [
+        65,
+        26,
+        0,
+        9
+      ],
+      "Combo": [
+        43,
+        39,
+        0,
+        18
+      ],
+      "Control": [
+        26,
+        46,
+        0,
+        28
+      ],
+      "Midrange": [
+        58,
+        27,
+        0,
+        15
+      ],
+      "Ramp": [
+        36,
+        37,
+        0,
+        27
+      ],
+      "Tempo": [
+        58,
+        22,
+        0,
+        20
+      ]
+    },
+    "draws": 0,
+    "finished_games_per_second": 2.7760454353977932,
+    "finished_score": 0.5921325051759835,
+    "games": 600,
+    "guard_passes": 179,
+    "losses": 197,
+    "opponent": "smoke",
+    "reasons": {
+      "cpu_limit": 109,
+      "stalled:priority": 4,
+      "turn_limit": 4
+    },
+    "score_and_95pct": [
+      0.5741666666666667,
+      0.5475,
+      0.6008333333333333
+    ],
+    "score_if_unfinished_lost": 0.4766666666666667,
+    "seconds": 173.988506759,
+    "steps": 245681,
+    "steps_per_second": 1412.0530406086236,
+    "unfinished": 117,
+    "wins": 286
+  },
+  "coverage": {
+    "catalog_lists": 13234,
+    "eligible_by_archetype": {
+      "Aggro": 4094,
+      "Combo": 2192,
+      "Control": 3429,
+      "Midrange": 2411,
+      "Ramp": 708,
+      "Tempo": 392
+    },
+    "rejected": {},
+    "selected_families": 282,
+    "selected_lists": 300,
+    "unresolved_excluded": 8
+  },
+  "cpu_seconds_per_game": 4,
+  "defense": {
+    "archetype_w_l_d_unfinished": {
+      "Aggro": [
+        63,
+        29,
+        1,
+        7
+      ],
+      "Combo": [
+        31,
+        47,
+        1,
+        21
+      ],
+      "Control": [
+        29,
+        49,
+        0,
+        22
+      ],
+      "Midrange": [
+        53,
+        33,
+        0,
+        14
+      ],
+      "Ramp": [
+        30,
+        46,
+        0,
+        24
+      ],
+      "Tempo": [
+        47,
+        37,
+        0,
+        16
+      ]
+    },
+    "draws": 2,
+    "finished_games_per_second": 4.746864169749406,
+    "finished_score": 0.5120967741935484,
+    "games": 600,
+    "guard_passes": 117,
+    "losses": 241,
+    "opponent": "smoke",
+    "reasons": {
+      "cpu_limit": 100,
+      "turn_limit": 4
+    },
+    "score_and_95pct": [
+      0.51,
+      0.4975,
+      0.5233333333333333
+    ],
+    "score_if_unfinished_lost": 0.42333333333333334,
+    "seconds": 104.490034318,
+    "steps": 251158,
+    "steps_per_second": 2403.655062794196,
+    "unfinished": 104,
+    "wins": 253
+  },
+  "input": "replays/numpy/base-models/belief-search-unified-2026-12-25/family-decks.json",
+  "mana": {
+    "archetype_w_l_d_unfinished": {
+      "Aggro": [
+        56,
+        36,
+        0,
+        8
+      ],
+      "Combo": [
+        39,
+        41,
+        0,
+        20
+      ],
+      "Control": [
+        29,
+        49,
+        0,
+        22
+      ],
+      "Midrange": [
+        54,
+        26,
+        0,
+        20
+      ],
+      "Ramp": [
+        35,
+        41,
+        0,
+        24
+      ],
+      "Tempo": [
+        54,
+        28,
+        0,
+        18
+      ]
+    },
+    "draws": 0,
+    "finished_games_per_second": 5.120636462944674,
+    "finished_score": 0.5471311475409836,
+    "games": 600,
+    "guard_passes": 200,
+    "losses": 221,
+    "opponent": "combat",
+    "reasons": {
+      "cpu_limit": 106,
+      "stalled:crew": 1,
+      "stalled:priority": 3,
+      "turn_limit": 2
+    },
+    "score_and_95pct": [
+      0.5383333333333333,
+      0.5116666666666667,
+      0.565
+    ],
+    "score_if_unfinished_lost": 0.445,
+    "seconds": 95.300653255,
+    "steps": 249002,
+    "steps_per_second": 2612.80475521752,
+    "unfinished": 112,
+    "wins": 267
+  },
+  "pairs": 150,
+  "replay": false,
+  "rules": "Constructed",
+  "rustmage_catalog": "2a3e1cf3d56f9a2900de6e9e3866a11bbe82de3596dbab9db9ec590893cab7de",
+  "same_step_limit": 120,
+  "schema": 256,
+  "seed": 42,
+  "step_limit": 2000,
+  "tactics": {
+    "archetype_w_l_d_unfinished": {
+      "Aggro": [
+        58,
+        32,
+        0,
+        10
+      ],
+      "Combo": [
+        34,
+        41,
+        0,
+        25
+      ],
+      "Control": [
+        23,
+        56,
+        0,
+        21
+      ],
+      "Midrange": [
+        49,
+        36,
+        0,
+        15
+      ],
+      "Ramp": [
+        33,
+        46,
+        0,
+        21
+      ],
+      "Tempo": [
+        48,
+        34,
+        0,
+        18
+      ]
+    },
+    "draws": 0,
+    "finished_games_per_second": 2.41844799029743,
+    "finished_score": 0.5,
+    "games": 600,
+    "guard_passes": 165,
+    "losses": 245,
+    "opponent": "mana",
+    "reasons": {
+      "cpu_limit": 102,
+      "stalled:attackers": 1,
+      "stalled:priority": 5,
+      "turn_limit": 2
+    },
+    "score_and_95pct": [
+      0.5,
+      0.4875,
+      0.5125
+    ],
+    "score_if_unfinished_lost": 0.4083333333333333,
+    "seconds": 202.609277506,
+    "steps": 251899,
+    "steps_per_second": 1243.274755730474,
+    "unfinished": 110,
+    "wins": 245
+  },
+  "turn_limit": 40,
+  "workers": 48
+}
