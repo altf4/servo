@@ -20,6 +20,9 @@ pub enum Stage {
     Tactics,
 }
 
+/// The full v2 candidate. Stages are also public for head-to-head evaluation.
+pub const BASELINE_V2: Stage = Stage::Tactics;
+
 /// Choose an index in the supplied actor's non-empty legal menu. A host may
 /// pass a filtered menu, so never dispatch an index from a different view.
 pub fn choose(stage: Stage, view: &Observation, actions: &[Action]) -> usize {

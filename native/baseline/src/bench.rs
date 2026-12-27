@@ -2,7 +2,7 @@
 use rustmage::{Action, Card, Config, DeckRules, Game, Outcome, Player};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use servo_baseline::{Pilot, Stage};
+use servo_baseline::{BASELINE_V2, Pilot, Stage};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -19,7 +19,7 @@ const MATCHES: [(&str, &str, [Stage; 2]); 5] = [
     ("combat", "defense", [Stage::Combat, Stage::Defense]),
     ("mana", "combat", [Stage::Mana, Stage::Combat]),
     ("tactics", "mana", [Stage::Tactics, Stage::Mana]),
-    ("combined", "smoke", [Stage::Tactics, Stage::Smoke]),
+    ("combined", "smoke", [BASELINE_V2, Stage::Smoke]),
 ];
 const MAX_STEPS: u32 = 2000;
 const MAX_TURN: u32 = 40;
@@ -353,8 +353,10 @@ fn summarize(rows: &[Row], seconds: f64) -> Value {
     }
     // Servo's convention: draw or unfinished = half credit. Resample entire
     // four-game deals to preserve seat, starter and shared shuffle dependence.
-    let scores: Vec<_> = rows
-        .chunks_exact(4)
+    let (blocks, leftover) = rows.as_chunks::<4>();
+    assert!(leftover.is_empty());
+    let scores: Vec<_> = blocks
+        .iter()
         .map(|block| {
             block
                 .iter()
@@ -456,11 +458,10 @@ pub fn run() -> Result<(), String> {
         )
         .map_err(|e| e.to_string())
     };
-    serde_json::to_writer(
-        BufWriter::new(fs::File::create(out.join("schedule.json")).map_err(|e| e.to_string())?),
-        &deals,
-    )
-    .map_err(|e| e.to_string())?;
+    let mut schedule =
+        BufWriter::new(fs::File::create(out.join("schedule.json")).map_err(|e| e.to_string())?);
+    serde_json::to_writer(&mut schedule, &deals).map_err(|e| e.to_string())?;
+    schedule.flush().map_err(|e| e.to_string())?;
     let mut games =
         BufWriter::new(fs::File::create(out.join("games.jsonl")).map_err(|e| e.to_string())?);
     let mut result = json!({
@@ -500,4 +501,76 @@ pub fn run() -> Result<(), String> {
         write("result.json", &result)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_catalog() -> Catalog {
+        // Use legal basic-only lists to exercise selection without any games.
+        let families = (0..6)
+            .map(|i| Family {
+                id: format!("{i} / family"),
+                variants: (0..5)
+                    .map(|j| Variant {
+                        id: format!("{i}.{j}"),
+                        mainboard: vec![Entry {
+                            name: "Forest".into(),
+                            quantity: 60,
+                        }],
+                    })
+                    .collect(),
+            })
+            .collect();
+        Catalog { families }
+    }
+
+    #[test]
+    fn balanced_rounds_are_replayable_and_exhaust_distinct_variants_first() {
+        let (deals, coverage) = schedule(sample_catalog(), 15, 42).unwrap();
+        let pairs: BTreeSet<_> = deals
+            .iter()
+            .map(|d| {
+                let mut pair = d.decks.each_ref().map(|l| &l.family);
+                pair.sort();
+                assert_ne!(pair[0], pair[1]);
+                pair
+            })
+            .collect();
+        assert_eq!(pairs.len(), 15);
+        assert_eq!(coverage["selected_lists"], 30);
+        let stored = serde_json::to_vec(&deals).unwrap();
+        let decoded: Vec<Deal> = serde_json::from_slice(&stored).unwrap();
+        assert_eq!(serde_json::to_vec(&decoded).unwrap(), stored);
+        assert_eq!(
+            serde_json::to_vec(&schedule(sample_catalog(), 15, 42).unwrap().0).unwrap(),
+            stored
+        );
+    }
+
+    #[test]
+    fn unfinished_games_are_neither_dropped_nor_counted_as_draws() {
+        let rows = ["win", "loss", "draw", "unfinished"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, outcome)| Row {
+                stage: "combat".into(),
+                pair: 0,
+                candidate_seat: i % 2,
+                starter: i / 2,
+                turns: 12,
+                steps: 200,
+                guard_passes: 1,
+                outcome: outcome.into(),
+                reason: (i == 3).then(|| "turn_limit".into()),
+            })
+            .collect::<Vec<_>>();
+        let stats = summarize(&rows, 1.);
+        assert_eq!(stats["draws"], 1);
+        assert_eq!(stats["unfinished"], 1);
+        assert_eq!(stats["reasons"]["turn_limit"], 1);
+        assert_eq!(stats["score_and_95pct"], json!([0.5, 0.5, 0.5]));
+        assert_eq!(stats["score_if_unfinished_lost"], 0.375);
+    }
 }

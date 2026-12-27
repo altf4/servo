@@ -43,6 +43,11 @@ uses RustMage for the simulations and games described here. The
 [training code](native/search-learner/) uses completed self-play games to
 update the networks.
 
+The [deterministic baseline](native/baseline/) plays both sides of a
+RustMage matchup using the cards each player can see. Its
+[300-deck benchmark](docs/benchmarks/baseline-v2-2026-12-27/) measures
+how combat, mana and spell decisions affect game results.
+
 ## Python setup
 
 From the repository root, run `python3 -m pip install -e .` and use
