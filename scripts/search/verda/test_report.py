@@ -18,6 +18,55 @@ else:
     import report
 
 
+class UnifiedControlTest(unittest.TestCase):
+    def test_frozen_receipt_pins_both_seats_and_engine(self):
+        root = Path(__file__).resolve().parents[3]
+        data = (root / "docs/benchmarks/unified-c-2026-12-28/evaluation-protocol.json").read_bytes()
+        p = json.loads(data)
+        self.assertEqual(p["release"], report.UNIFIED_C)
+        p["config"].update(control_opponent="control", schedule_seed=report.SEED, deals=report.DEALS)
+        p["opponent_selection"] = "search"
+        p["opponent"] = dict(
+            player=deepcopy(p["player"]), settings=deepcopy(p["config"]["player"]),
+            values=deepcopy(p["values"]), release=p["release"],
+            evaluation_protocol_sha256=hashlib.sha256(data).hexdigest(),
+        )
+        report.verify_protocol(p, report.DEALS)
+        for field, wrong in (("schema", 227), ("rules", "0" * 40)):
+            with self.subTest(field=field), patch.dict(p, {field: wrong}):
+                with self.assertRaisesRegex(ValueError, "rules, schema"):
+                    report.verify_protocol(p, report.DEALS)
+        with patch.dict(p["config"], search_id_base=0):
+            with self.assertRaisesRegex(ValueError, "rules, schema"):
+                report.verify_protocol(p, report.DEALS)
+        for seat in (p, p["opponent"]):
+            with patch.dict(seat["player"]["files"], {"graph.json": "0" * 64}):
+                with self.assertRaisesRegex(ValueError, "model hashes"):
+                    report.verify_protocol(p, report.DEALS)
+
+    def test_packer_requires_the_graph_bound_to_the_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "assets").mkdir()
+            graph = root / "assets/graph.json"
+            raw = b'{"fixture":true}'
+            files = {"graph.json": hashlib.sha256(raw).hexdigest()}
+            receipt = json.dumps({"player": {"files": files}}).encode()
+            (root / "evaluation-protocol.json").write_bytes(receipt)
+            (root / "family-decks.json").write_bytes(b"[]")
+            pins = {report.UNIFIED_C: (hashlib.sha256(receipt).hexdigest(), "")}
+            with patch.object(report, "RELEASES", pins), patch.object(
+                report, "CATALOG", hashlib.sha256(b"[]").hexdigest()
+            ):
+                with self.assertRaisesRegex(ValueError, "missing or changed unified C graph"):
+                    report.packaged_release(root)
+                graph.write_bytes(raw)
+                self.assertEqual(report.packaged_release(root), report.UNIFIED_C)
+                graph.write_bytes(b"{}")
+                with self.assertRaisesRegex(ValueError, "missing or changed unified C graph"):
+                    report.packaged_release(root)
+
+
 class ReportTest(unittest.TestCase):
     def mirror_protocol(self, *, rl=False):
         release = "fixture-rl" if rl else "fixture-imitation"

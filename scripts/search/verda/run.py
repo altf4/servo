@@ -38,11 +38,15 @@ def preflight():
     if "avx2" not in Path("/proc/cpuinfo").read_text().split():
         raise ValueError("this build needs an x86-64-v3 CPU with AVX2")
     subprocess.run(["sha256sum", "--check", "--quiet", "SHA256SUMS"], check=True)
+    release = report.packaged_release(CONTROL)
     for workers in (48, 96):
         if json.loads(Path(f"configs/{workers}.json").read_bytes()) != config(workers, report.DEALS):
             raise ValueError("configuration differs from the benchmark")
     subprocess.run([BINARY, "verify-engine"], check=True)
-    subprocess.run([BINARY, "verify-control", "control"], check=True)
+    loaded = subprocess.check_output([BINARY, "verify-control", "control"], text=True).strip()
+    if loaded != release:
+        raise ValueError(f"expected {release}, loaded {loaded}")
+    print(f"Verified {release}", flush=True)
     subprocess.run([BINARY, "cases", "control/assets", "control/outcome-v1"], check=True)
 
 

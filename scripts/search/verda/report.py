@@ -14,8 +14,21 @@ DEALS = 625
 SEED = 202612180625
 SCHEDULE_SHA256 = "8857c43db3e80f5ba327be06c48ebef637bdbdde5817183ef76938ce8b1137b4"
 CATALOG = "e18ddcbc2ec63ff9f393b26ec3afdfee970ae8a2e1eee1b8a6a398edd3b828c4"
+UNIFIED_C = "belief-search-unified-c-100k-2026-12-28"
 # Raw evaluation digest and canonical digest of its settings, player and values.
 RELEASES = {
+    UNIFIED_C: (
+        "301a601f0625130fad4478d1eebe86232092b8964062b9de018739d2425e8b47",
+        "1243eac554502e2d06a60a0da6e53f2dda2a09461627e9fb6651ee23c401ac5d",
+    ),
+    "belief-search-unified-2026-12-25": (
+        "825ec246057c9c900c10dc593e05dafc66e50942679dd89c0aa79938728aaf42",
+        "e117030f12fb228a68aebb97872e173af85e230b37bc9e12ff1931db9b07e3bc",
+    ),
+    "belief-search-shared-2026-12-25": (
+        "513233a5901cf04d08a2726ca64e53736c7fe1fd308f79f6ce6e436576645d6c",
+        "411e5b0dde3d7f1ed735bf7fda5377065632dbd3cde0eb4df4109adceeaa1b67",
+    ),
     "belief-search-rl-100k-2026-12-18": (
         "a6b980795dafc21985824a65489c99f6af62008aea87bd9df002ad1318d7d257",
         "a1daf1fa2943ae730a9b77cf7baa425160cc75879b9a1d7b74c90b00316fbf70",
@@ -37,6 +50,24 @@ def digest(value):
     return hashlib.sha256(data.encode()).hexdigest()
 
 
+def packaged_release(root):
+    """Identify the frozen recipe before selecting a binary or starting a pass."""
+    data = (root / "evaluation-protocol.json").read_bytes()
+    checksum = hashlib.sha256(data).hexdigest()
+    release = next((name for name, (pin, _) in RELEASES.items() if pin == checksum), None)
+    check(release is not None, "unsupported Control evaluation protocol")
+    check(hashlib.sha256((root / "family-decks.json").read_bytes()).hexdigest() == CATALOG,
+          "unexpected benchmark catalog")
+    if release == UNIFIED_C:
+        # The v2 scalar matrices are placeholders. The actual reader and value
+        # heads use the actor's graph and these learned view-specific weights.
+        graph = root / "assets/graph.json"
+        expected = json.loads(data)["player"]["files"]["graph.json"]
+        check(graph.is_file() and hashlib.sha256(graph.read_bytes()).hexdigest() == expected,
+              "missing or changed unified C graph")
+    return release
+
+
 def verify_protocol(p, deals):
     cfg = p["config"]
     check(p["selection"] == p["opponent_selection"] == "search"
@@ -50,8 +81,12 @@ def verify_protocol(p, deals):
     check(digest(profile) == expected, "player settings or model hashes differ from Control")
     check(p["opponent"] == dict(profile, release=release, evaluation_protocol_sha256=evaluation),
           "opponent release, settings or model hashes differ from Control")
-    check(p["catalog"] == CATALOG and p["schema"] == 227
-          and p["rules"] == "91a7111f4d2557fb9a7f92c8d194b979c158ba67"
+    if release == UNIFIED_C:
+        schema, rules = 259, "ac30fb27408a64b763c8c50346ddeae5f075e4ea"
+    else:
+        schema, rules = 227, "91a7111f4d2557fb9a7f92c8d194b979c158ba67"
+    check(p["catalog"] == CATALOG and p["schema"] == schema and p["rules"] == rules
+          and cfg.get("search_id_base") is None
           and not cfg["reference_encoder"] and not cfg["audit_graphs"],
           "unexpected catalog, rules, schema or encoder")
     check(cfg["deals"] == deals and cfg["schedule_seed"] == SEED
