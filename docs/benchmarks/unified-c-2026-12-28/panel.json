@@ -1,0 +1,65 @@
+{
+  "candidate": "unified C round 125",
+  "catalog": "e18ddcbc2ec63ff9f393b26ec3afdfee970ae8a2e1eee1b8a6a398edd3b828c4",
+  "control_manifest": "9401db9f53967298b14fd0dd70173b9a6a13dffed45df06ee6e00ac53d180738",
+  "deals": 5000,
+  "draws": 0,
+  "games": 20000,
+  "losses": 9393,
+  "model_manifest": "74c7c680e8fa7ba48c5dbf68587347c3385ad018913b0a2cad2abeed45752fe2",
+  "opponent": "belief-search-unified-2026-12-25",
+  "reasons": {
+    "apply_IllegalAction": 18,
+    "engine_panic": 1,
+    "native_empty_menu": 5,
+    "step_limit": 65,
+    "turn_limit": 19,
+    "unsupported_action_AnnounceGraveyardWithLife": 1,
+    "worker_timeout": 23
+  },
+  "sampled": "69dcaf45a8dd85b1452247f6098602bfcbfeb94a025f6f8c12a6c2e23bdd2543",
+  "score": 0.52705,
+  "score_and_95pct": [
+    0.52705,
+    0.5218,
+    0.5325
+  ],
+  "seed_audit": {
+    "ppo_overlap": 0,
+    "ppo_rounds": 125,
+    "ppo_seeds": 363750,
+    "prior_deals": 250,
+    "prior_overlap": 0,
+    "prior_rounds": [
+      41,
+      50
+    ],
+    "prior_schedule_sha256": "bc76789082c874bfc52c9df4b9680ba3f1fec716626a0e2561cd59181a9301d7",
+    "warmup_overlap": 0,
+    "warmup_seeds": 500
+  },
+  "sha256": {
+    "SHA256SUMS": "00f1444381dc6bbd545f63c42f1f84692358650ac589431aed3875b05d9d440a",
+    "control/analysis.json": "173e3394da60f164fee058a8d8909e179c070f1efc64d80d2c0bf38d53d42ec6",
+    "control/games.csv": "d35d76ecf023398bc800983e8f68f072ccd4dc6fa78a0f745b2f01921f04f0ae",
+    "control/games.jsonl": "cb9897e5f082081fc457591d756d870e2971bc0e4592a9ad5724cbb0330c7416",
+    "control/protocol.json": "78011bd21847aa29f85f016ca27ff90283c94b6207407936737a29a5c4c06e9b",
+    "schedule.json": "939d0529784029d764555e37a01de33dff3697fbbaa2b45343c5778f134b240b",
+    "strength.json": "cdc38788b4c9a37b33b151704cb5edc56ea254350dc36f97074fde0ed5cc1c93"
+  },
+  "study": "servo-unified-vs-control-20261228",
+  "training": {
+    "checkpoint_sha256": "d23161ae2ae3baedb1659fed54069eca8f71df541cced6a6cdbdad41405090be",
+    "decisions": 39088227,
+    "excluded": 25000,
+    "games": 100000,
+    "ppo_starts": 131568,
+    "receipt_sha256": "02c81893e9b6da4af6bb953b4e959fc18785a0d387685565e7a6a3f6698ce661",
+    "rounds": 125,
+    "warmup_accepted": 957
+  },
+  "unfinished": 132,
+  "unfinished_as_losses": 0.52375,
+  "win_rate": 0.52375,
+  "wins": 10475
+}

@@ -1,0 +1,100 @@
+{
+  "baseline_selection": "sampled",
+  "catalog": "e18ddcbc2ec63ff9f393b26ec3afdfee970ae8a2e1eee1b8a6a398edd3b828c4",
+  "config": {
+    "audit_graphs": false,
+    "deals": 250,
+    "opponent": null,
+    "player": {
+      "from_turn": 3,
+      "gate": "focus",
+      "greedy_baseline": false,
+      "max_attempts": 80,
+      "max_pass_prior": 0.98,
+      "max_prior": 1.0,
+      "mode": "search",
+      "per_turn": 8,
+      "search": {
+        "adaptive_sigma": 1.96,
+        "depth": 8,
+        "exploration": 0.65,
+        "extra_per_action": 0,
+        "horizon": "fixed",
+        "margin": 0.04,
+        "max_lines": 2048,
+        "max_worlds": 6,
+        "model": "sampled",
+        "scoring_threads": 1,
+        "steps": 400,
+        "time_ms": 0,
+        "tree_rounds": 0,
+        "uncertainty": 0.0,
+        "uniform": false,
+        "verify_worlds": 0,
+        "width": 6,
+        "worlds": 6
+      },
+      "seed": 1886151022,
+      "trace": 0
+    },
+    "reference_encoder": false,
+    "schedule_seed": 202612251039,
+    "seconds": 480,
+    "workers": 48
+  },
+  "control": {
+    "autotap": "atomic",
+    "combat_retries": 2,
+    "failure_budget": 5,
+    "resets": 3,
+    "step_limit": 6000,
+    "turn_limit": 50
+  },
+  "deals": 5000,
+  "evaluation": "paired full-search games against belief-search-unified-2026-12-25",
+  "evaluation_binary": "25b215c231c5a531b9ca4a5fe8d52b3fc13bd1c905db737b4b8f9a21921b3927",
+  "evaluation_seed": 2026122801,
+  "format": 1,
+  "manifest_sha256": "74c7c680e8fa7ba48c5dbf68587347c3385ad018913b0a2cad2abeed45752fe2",
+  "player": {
+    "files": {
+      "bank.json": "f6cc0e4a16a3ed46f1a302fd34308107ca5ac82ba81c8caea07c45adb10130ac",
+      "encoder.json": "319974707929fa02d762f0fae01075203099ef6464703649837f392ca31b9c13",
+      "graph.json": "6540723de68a57929fa333289d2395ebb95ed889849530f2a5589362f428df5d",
+      "semantics.json": "9ad0f2e08b1f0ee4ce0496dd2e8e8db1f882d8285878ea7a27427327ec70b969",
+      "tables.json": "542ed3c88d5a05a225a527bebfc360a28d9c5c5264f3f1b4dbb22939ed2d82ea",
+      "weights.f32": "ee05a920154cf59648b2f2478885b8081f4b92b79dda4e426f60b28ae0c844e5"
+    },
+    "rl": {
+      "branch": "C",
+      "initialization": "ppo",
+      "parent": "a8a44fae7fe8bc06b567141f4ef13565d9e05ed7147988472b4ff6c2458cf598",
+      "round": 125,
+      "version": 1
+    },
+    "shared_leaf": true,
+    "version": 1
+  },
+  "previous_base_sha256": "320fab65726e94082aa0325061d492a4bbcfd23699b405ecc263614c96c34dc6",
+  "previous_release": "belief-search-unified-2026-12-25",
+  "release": "belief-search-unified-c-100k-2026-12-28",
+  "result_sha256": "173e3394da60f164fee058a8d8909e179c070f1efc64d80d2c0bf38d53d42ec6",
+  "rules": "ac30fb27408a64b763c8c50346ddeae5f075e4ea",
+  "schedule": "939d0529784029d764555e37a01de33dff3697fbbaa2b45343c5778f134b240b",
+  "schema": 259,
+  "score_and_95pct": [
+    0.52705,
+    0.5218,
+    0.5325
+  ],
+  "selection": "search",
+  "temperature": 0.5,
+  "training_checkpoint": "d23161ae2ae3baedb1659fed54069eca8f71df541cced6a6cdbdad41405090be",
+  "validation_games": 20000,
+  "values": {
+    "board.json": "7737700f26a86b053cd4234716f60491c0985ab063a7364becb5f2640614343a",
+    "protocol.json": "971e10132a2119808050a9cd48c20417556f90ea72cba7ec6bd009fdc3439f05",
+    "sampled.json": "69dcaf45a8dd85b1452247f6098602bfcbfeb94a025f6f8c12a6c2e23bdd2543",
+    "visible.json": "5fbb84ef7cc6c6c1f86dddf5d2f210be8c886fb74c6a7a8510e5ec7a7c9cb0ef"
+  }
+}

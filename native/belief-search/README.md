@@ -1,6 +1,6 @@
 # Belief search for the RustMage player
 
-[Four-network RL](../search-learner/README.md) · [Verda rollouts](../search-fleet/README.md) · [Run results](../../docs/belief-search-rl.md) · [Design and limitations](../../docs/belief-search.md) · [Control weights](../../models/belief-search-rl-20261218/README.md)
+[Unified Control](../../models/belief-search-unified-c-100k-20261228/README.md) · [Head-to-head results](../../docs/benchmarks/unified-c-2026-12-28/) · [Verda rollouts](../../scripts/search/verda/) · [Four-network RL](../search-learner/)
 
 The Rust executable runs the frozen actor, recurrent joint reader, whole-deck and hand sampler, game driver, automatic payments, paired rollouts, information-set tree, outcome training and comparison tools on the CPU. Search is opt-in. The archived v6 codec is an in-process Rust library. Gameplay needs no interpreter, GPU, inference server or access to the recorded games.
 
@@ -34,7 +34,7 @@ For a machine without a RustMage Git checkout, run `build.sh` with a fourth argu
 
 The build stages a regular Cargo library and CLI in `$B/engine/belief-search`. Its [match example](examples/play_game.rs) is built and linked with the same code as the evaluation harness. For a Rust client in the staged workspace, depend on that package by path and use `belief_search::engine` for the exact RustMage types. Keep the native codec on the linker's library path during compilation and in `LD_LIBRARY_PATH` at runtime.
 
-Load `Models` once, configure the two seats and create one `Table` per game. Pass the registered decks to the match host, an actor seed for sampling and a separate opaque match index for planning. `Settings::default()` remains the sampled actor for compatibility. Use `Control::load` for the promoted search player. Both seats can enable search independently. A table advances only through `step`, so the observations start at pregame and no external mutation can skip a payment or a reveal.
+Load `Models` once, configure the two seats and create one `Table` per game. Pass the registered decks to the match host, an actor seed for sampling and a separate opaque match index for planning. `Settings::default()` remains the sampled actor for compatibility. Use `Control::load` with the [build for your release](#play-against-control). Both seats can enable search independently. A table advances only through `step`, so the observations start at pregame and no external mutation can skip a payment or a reveal.
 
 ```rust
 use belief_search::{Mode, Models, Seat, Settings, Table};
@@ -108,34 +108,39 @@ Verify the four files from `native/belief-search/configs` with
 
 ## Play against Control
 
-The current Control is [`belief-search-rl-100k-2026-12-18`](../../models/belief-search-rl-20261218/README.md). The [profile](configs/control.json) preserves the [sealed evaluation](../../models/belief-search-rl-20261218/evaluation-protocol.json) settings, omitting only the path to the previous opponent. It uses the deployed policy, belief reader, evaluator and frozen card embeddings. Keep all of them together. The loader still accepts the [150k release](../../models/belief-search-20261217/control/README.md) and its [original profile](configs/control-150k.json) for historical matches.
+[Unified C, round 125](../../models/belief-search-unified-c-100k-20261228/README.md)
+is the current Control. Its policy, belief reader and value head share a graph
+encoder. Use the **installed `bin/belief-search`** from the resolved release.
+The development build above accepts the December 17 and 18 players. Unified C
+needs the [release build](../../scripts/unified/release/README.md) to load the
+shared graph and verify the [evaluation protocol](../../docs/benchmarks/unified-c-2026-12-28/evaluation-protocol.json).
+Keep historical comparisons pinned to their original releases.
 
 For a new head-to-head, **set `control_opponent` to the release directory**. The runner resolves the alias before starting, checks the pinned evaluation receipt, assets, value files and profile, and records the resolved path, hashes, search settings and selection mode. `opponent_changes` counts moves the opponent changed in each game. `opponent` alone accepts policy-only assets. The two options are mutually exclusive. With both options absent the opponent samples from the candidate's policy.
 
-On Raytracer the registry is `$HOME/benchmarks/base-models`. On the laptop use `../replays/numpy/base-models` from this checkout. The installed executables target Raytracer's CPU. Rebuild for other hosts. This example uses the same actor without search as the candidate. Replace the candidate's `player` settings and model paths as needed. Use a fresh schedule seed for new experiments.
+Run this example from Servo on a laptop with the local registry, or set
+`REGISTRY="$HOME/benchmarks/base-models"` on Raytracer. The example pits
+the sampled policy against the same player with search enabled. For another
+candidate, change the model paths and `player` settings. For a fresh
+comparison, set a new `schedule_seed` and record the resolved Control ID.
 
 ```sh
-CONTROL=$(readlink -e "$HOME/benchmarks/base-models/control")
-(cd "$CONTROL" && sha256sum --quiet -c SHA256SUMS && sha256sum base-model.json)
-export LD_LIBRARY_PATH="$CONTROL/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-"$CONTROL/bin/belief-search" verify-control "$CONTROL"
-d=$(mktemp -d)
-printf '{"control_opponent":"%s","player":{"mode":"policy"},"workers":4,"deals":2}\n' "$CONTROL" > "$d/check.json"
-"$CONTROL/bin/belief-search" run "$CONTROL/assets" "$CONTROL/family-decks.json" "$CONTROL/outcome-v1" "$d/check.json" "$d/panel"
+(
+    set -eu
+    CONTROL=$(readlink -e "${REGISTRY:-../replays/numpy/base-models}/control")
+    (cd "$CONTROL" && sha256sum --quiet -c SHA256SUMS && sha256sum base-model.json)
+    export LD_LIBRARY_PATH="$CONTROL/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    BIN="$CONTROL/bin/belief-search"
+    "$BIN" verify-control "$CONTROL"
+    mkdir -p .local
+    d=$(mktemp -d "$PWD/.local/control-panel.XXXXXXXX")
+    printf '{"control_opponent":"%s","player":{"mode":"policy"},"workers":4,"deals":2}\n' "$CONTROL" > "$d/check.json"
+    "$BIN" run "$CONTROL/assets" "$CONTROL/family-decks.json" "$CONTROL/outcome-v1" "$d/check.json" "$d/panel"
+    printf 'Saved comparison in %s\n' "$d/panel"
+)
 ```
 
-The build example above uses the historical imitation fixtures. For current Control, unpack the self-contained archive into a separate directory and use that directory for `control_opponent`. Rebuild the loader from the current source before using the new release.
-
-```sh
-M=models/belief-search-rl-20261218
-(cd "$M" && sha256sum --check native-models.tar.xz.sha256)
-CONTROL=$(mktemp -d "$B/control.XXXXXXXX")
-tar -xJf "$M/native-models.tar.xz" -C "$CONTROL"
-(cd "$CONTROL" && sha256sum --check --quiet INFERENCE.sha256)
-"$BIN" verify-control "$CONTROL"
-```
-
-For a Rust host, load `let control = belief_search::Control::load(release_dir)?;` once and pass `control.seat()` as either seat in `Table::new`. The host still supplies both registrations. The opponent reads only its own observations. All real and simulated spells continue to use the atomic autotapper.
+For a Rust host built with the matching release sources, load `let control = belief_search::Control::load(release_dir)?;` once and pass `control.seat()` as either seat in `Table::new`. The host still supplies both registrations. The opponent reads only its own observations. All real and simulated spells continue to use the atomic autotapper.
 
 ## Run a comparison
 

@@ -1,0 +1,406 @@
+{
+  "bootstrap": {
+    "adjusted_for_multiplicity": false,
+    "confidence": 0.95,
+    "draws": 5000,
+    "method": "percentile",
+    "rng": "SplitMix64",
+    "seed": 42,
+    "unit": "four-game deal"
+  },
+  "candidate": "unified C round 125",
+  "complete_deals": {
+    "ahead": 1238,
+    "behind": 833,
+    "deals": 4902,
+    "excluded": 98,
+    "tied": 2831
+  },
+  "deals": 5000,
+  "inputs": {
+    "analysis.json": "173e3394da60f164fee058a8d8909e179c070f1efc64d80d2c0bf38d53d42ec6",
+    "games.csv": "d35d76ecf023398bc800983e8f68f072ccd4dc6fa78a0f745b2f01921f04f0ae",
+    "schedule.json": "939d0529784029d764555e37a01de33dff3697fbbaa2b45343c5778f134b240b"
+  },
+  "intervals_95pct": {
+    "score": [
+      0.5218,
+      0.5325
+    ],
+    "unfinished_as_losses": [
+      0.51845,
+      0.5293
+    ]
+  },
+  "matchup_matrix": {
+    "Aggro": {
+      "Aggro": null,
+      "Combo": {
+        "draws": 0,
+        "games": 666,
+        "losses": 208,
+        "score": 0.6824324324324325,
+        "unfinished": 7,
+        "unfinished_as_losses": 0.6771771771771772,
+        "win_rate": 0.6771771771771772,
+        "wins": 451
+      },
+      "Control": {
+        "draws": 0,
+        "games": 668,
+        "losses": 224,
+        "score": 0.6586826347305389,
+        "unfinished": 8,
+        "unfinished_as_losses": 0.6526946107784432,
+        "win_rate": 0.6526946107784432,
+        "wins": 436
+      },
+      "Midrange": {
+        "draws": 0,
+        "games": 666,
+        "losses": 259,
+        "score": 0.6066066066066066,
+        "unfinished": 6,
+        "unfinished_as_losses": 0.6021021021021021,
+        "win_rate": 0.6021021021021021,
+        "wins": 401
+      },
+      "Ramp": {
+        "draws": 0,
+        "games": 666,
+        "losses": 218,
+        "score": 0.6651651651651652,
+        "unfinished": 10,
+        "unfinished_as_losses": 0.6576576576576577,
+        "win_rate": 0.6576576576576577,
+        "wins": 438
+      },
+      "Tempo": {
+        "draws": 0,
+        "games": 668,
+        "losses": 266,
+        "score": 0.6002994011976048,
+        "unfinished": 2,
+        "unfinished_as_losses": 0.5988023952095808,
+        "win_rate": 0.5988023952095808,
+        "wins": 400
+      }
+    },
+    "Combo": {
+      "Aggro": {
+        "draws": 0,
+        "games": 666,
+        "losses": 407,
+        "score": 0.3843843843843844,
+        "unfinished": 6,
+        "unfinished_as_losses": 0.37987987987987987,
+        "win_rate": 0.37987987987987987,
+        "wins": 253
+      },
+      "Combo": null,
+      "Control": {
+        "draws": 0,
+        "games": 666,
+        "losses": 340,
+        "score": 0.48423423423423423,
+        "unfinished": 7,
+        "unfinished_as_losses": 0.47897897897897895,
+        "win_rate": 0.47897897897897895,
+        "wins": 319
+      },
+      "Midrange": {
+        "draws": 0,
+        "games": 668,
+        "losses": 403,
+        "score": 0.39520958083832336,
+        "unfinished": 2,
+        "unfinished_as_losses": 0.3937125748502994,
+        "win_rate": 0.3937125748502994,
+        "wins": 263
+      },
+      "Ramp": {
+        "draws": 0,
+        "games": 666,
+        "losses": 367,
+        "score": 0.44819819819819817,
+        "unfinished": 1,
+        "unfinished_as_losses": 0.44744744744744747,
+        "win_rate": 0.44744744744744747,
+        "wins": 298
+      },
+      "Tempo": {
+        "draws": 0,
+        "games": 666,
+        "losses": 370,
+        "score": 0.4444444444444444,
+        "unfinished": 0,
+        "unfinished_as_losses": 0.4444444444444444,
+        "win_rate": 0.4444444444444444,
+        "wins": 296
+      }
+    },
+    "Control": {
+      "Aggro": {
+        "draws": 0,
+        "games": 668,
+        "losses": 410,
+        "score": 0.38622754491017963,
+        "unfinished": 0,
+        "unfinished_as_losses": 0.38622754491017963,
+        "win_rate": 0.38622754491017963,
+        "wins": 258
+      },
+      "Combo": {
+        "draws": 0,
+        "games": 666,
+        "losses": 293,
+        "score": 0.5570570570570571,
+        "unfinished": 4,
+        "unfinished_as_losses": 0.5540540540540541,
+        "win_rate": 0.5540540540540541,
+        "wins": 369
+      },
+      "Control": null,
+      "Midrange": {
+        "draws": 0,
+        "games": 668,
+        "losses": 379,
+        "score": 0.4281437125748503,
+        "unfinished": 6,
+        "unfinished_as_losses": 0.4236526946107784,
+        "win_rate": 0.4236526946107784,
+        "wins": 283
+      },
+      "Ramp": {
+        "draws": 0,
+        "games": 666,
+        "losses": 361,
+        "score": 0.4519519519519519,
+        "unfinished": 8,
+        "unfinished_as_losses": 0.44594594594594594,
+        "win_rate": 0.44594594594594594,
+        "wins": 297
+      },
+      "Tempo": {
+        "draws": 0,
+        "games": 666,
+        "losses": 336,
+        "score": 0.49024024024024027,
+        "unfinished": 7,
+        "unfinished_as_losses": 0.484984984984985,
+        "win_rate": 0.484984984984985,
+        "wins": 323
+      }
+    },
+    "Midrange": {
+      "Aggro": {
+        "draws": 0,
+        "games": 666,
+        "losses": 362,
+        "score": 0.45495495495495497,
+        "unfinished": 2,
+        "unfinished_as_losses": 0.45345345345345345,
+        "win_rate": 0.45345345345345345,
+        "wins": 302
+      },
+      "Combo": {
+        "draws": 0,
+        "games": 668,
+        "losses": 231,
+        "score": 0.6511976047904192,
+        "unfinished": 4,
+        "unfinished_as_losses": 0.6482035928143712,
+        "win_rate": 0.6482035928143712,
+        "wins": 433
+      },
+      "Control": {
+        "draws": 0,
+        "games": 668,
+        "losses": 251,
+        "score": 0.6182634730538922,
+        "unfinished": 8,
+        "unfinished_as_losses": 0.6122754491017964,
+        "win_rate": 0.6122754491017964,
+        "wins": 409
+      },
+      "Midrange": null,
+      "Ramp": {
+        "draws": 0,
+        "games": 666,
+        "losses": 290,
+        "score": 0.5555555555555556,
+        "unfinished": 12,
+        "unfinished_as_losses": 0.5465465465465466,
+        "win_rate": 0.5465465465465466,
+        "wins": 364
+      },
+      "Tempo": {
+        "draws": 0,
+        "games": 666,
+        "losses": 315,
+        "score": 0.5202702702702703,
+        "unfinished": 9,
+        "unfinished_as_losses": 0.5135135135135135,
+        "win_rate": 0.5135135135135135,
+        "wins": 342
+      }
+    },
+    "Ramp": {
+      "Aggro": {
+        "draws": 0,
+        "games": 666,
+        "losses": 402,
+        "score": 0.3948948948948949,
+        "unfinished": 2,
+        "unfinished_as_losses": 0.3933933933933934,
+        "win_rate": 0.3933933933933934,
+        "wins": 262
+      },
+      "Combo": {
+        "draws": 0,
+        "games": 666,
+        "losses": 244,
+        "score": 0.6321321321321322,
+        "unfinished": 2,
+        "unfinished_as_losses": 0.6306306306306306,
+        "win_rate": 0.6306306306306306,
+        "wins": 420
+      },
+      "Control": {
+        "draws": 0,
+        "games": 666,
+        "losses": 265,
+        "score": 0.5990990990990991,
+        "unfinished": 4,
+        "unfinished_as_losses": 0.5960960960960962,
+        "win_rate": 0.5960960960960962,
+        "wins": 397
+      },
+      "Midrange": {
+        "draws": 0,
+        "games": 666,
+        "losses": 321,
+        "score": 0.5135135135135135,
+        "unfinished": 6,
+        "unfinished_as_losses": 0.509009009009009,
+        "win_rate": 0.509009009009009,
+        "wins": 339
+      },
+      "Ramp": null,
+      "Tempo": {
+        "draws": 0,
+        "games": 668,
+        "losses": 293,
+        "score": 0.5591317365269461,
+        "unfinished": 3,
+        "unfinished_as_losses": 0.5568862275449101,
+        "win_rate": 0.5568862275449101,
+        "wins": 372
+      }
+    },
+    "Tempo": {
+      "Aggro": {
+        "draws": 0,
+        "games": 668,
+        "losses": 352,
+        "score": 0.47305389221556887,
+        "unfinished": 0,
+        "unfinished_as_losses": 0.47305389221556887,
+        "win_rate": 0.47305389221556887,
+        "wins": 316
+      },
+      "Combo": {
+        "draws": 0,
+        "games": 666,
+        "losses": 237,
+        "score": 0.6426426426426426,
+        "unfinished": 2,
+        "unfinished_as_losses": 0.6411411411411412,
+        "win_rate": 0.6411411411411412,
+        "wins": 427
+      },
+      "Control": {
+        "draws": 0,
+        "games": 666,
+        "losses": 345,
+        "score": 0.4804804804804805,
+        "unfinished": 2,
+        "unfinished_as_losses": 0.47897897897897895,
+        "win_rate": 0.47897897897897895,
+        "wins": 319
+      },
+      "Midrange": {
+        "draws": 0,
+        "games": 666,
+        "losses": 332,
+        "score": 0.5015015015015015,
+        "unfinished": 0,
+        "unfinished_as_losses": 0.5015015015015015,
+        "win_rate": 0.5015015015015015,
+        "wins": 334
+      },
+      "Ramp": {
+        "draws": 0,
+        "games": 668,
+        "losses": 312,
+        "score": 0.531437125748503,
+        "unfinished": 2,
+        "unfinished_as_losses": 0.5299401197604791,
+        "win_rate": 0.5299401197604791,
+        "wins": 354
+      },
+      "Tempo": null
+    }
+  },
+  "notes": [
+    "Each win earns one point. Draws and unfinished starts earn half. The sensitivity score gives unfinished starts zero.",
+    "The exact two-sided sign test excludes ties and incomplete deals and assumes independent, equally likely deal wins and losses under the null.",
+    "Matrix rows are challenger archetypes and columns are opponent archetypes. Empty cells had no scheduled starts. These splits are descriptive."
+  ],
+  "opponent": "belief-search-unified-2026-12-25",
+  "play_draw": {
+    "draw": {
+      "draws": 0,
+      "games": 10000,
+      "losses": 4894,
+      "score": 0.50735,
+      "unfinished": 65,
+      "unfinished_as_losses": 0.5041,
+      "win_rate": 0.5041,
+      "wins": 5041
+    },
+    "play": {
+      "draws": 0,
+      "games": 10000,
+      "losses": 4499,
+      "score": 0.54675,
+      "unfinished": 67,
+      "unfinished_as_losses": 0.5434,
+      "win_rate": 0.5434,
+      "wins": 5434
+    }
+  },
+  "results": {
+    "draws": 0,
+    "games": 20000,
+    "losses": 9393,
+    "reasons": {
+      "apply_IllegalAction": 18,
+      "engine_panic": 1,
+      "native_empty_menu": 5,
+      "step_limit": 65,
+      "turn_limit": 19,
+      "unsupported_action_AnnounceGraveyardWithLife": 1,
+      "worker_timeout": 23
+    },
+    "score": 0.52705,
+    "unfinished": 132,
+    "unfinished_as_losses": 0.52375,
+    "win_rate": 0.52375,
+    "wins": 10475
+  },
+  "sign_test": {
+    "non_tied_deals": 2071,
+    "two_sided_p": "5.305209409690E-19"
+  }
+}

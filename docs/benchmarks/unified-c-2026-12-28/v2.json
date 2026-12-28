@@ -1,0 +1,725 @@
+{
+  "arm": "v2",
+  "baseline": {
+    "calls": 5340527,
+    "games_with_calls": 19996,
+    "guarded_passes": 4042
+  },
+  "bootstrap": {
+    "adjusted_for_multiplicity": false,
+    "confidence": 0.95,
+    "draws": 5000,
+    "method": "percentile",
+    "rng": "SplitMix64",
+    "seed": 42,
+    "unit": "four-game deal"
+  },
+  "by": {
+    "opponent_archetype": {
+      "Aggro": {
+        "decisive_win_rate": 0.6100931210573746,
+        "draws": 0,
+        "finished": 3329,
+        "finished_score": 0.6100931210573746,
+        "finished_win_rate": 0.6100931210573746,
+        "games": 3334,
+        "games_with_fallbacks": 154,
+        "losses": 1298,
+        "reasons": {
+          "apply_IllegalAction": 3,
+          "step_limit": 1,
+          "turn_limit": 1
+        },
+        "score": 0.6099280143971205,
+        "unfinished": 5,
+        "unfinished_as_losses": 0.6091781643671266,
+        "unfinished_as_wins": 0.6106778644271146,
+        "unfinished_rate": 0.0014997000599880025,
+        "win_rate": 0.6091781643671266,
+        "wins": 2031
+      },
+      "Combo": {
+        "decisive_win_rate": 0.8558504221954162,
+        "draws": 0,
+        "finished": 3316,
+        "finished_score": 0.8558504221954162,
+        "finished_win_rate": 0.8558504221954162,
+        "games": 3332,
+        "games_with_fallbacks": 224,
+        "losses": 478,
+        "reasons": {
+          "apply_IllegalAction": 3,
+          "policy_concession": 2,
+          "step_limit": 8,
+          "v2_apply_CapacityExceeded(CapacityExceeded { resource: \"counter representation exhausted\" })": 1,
+          "v2_apply_IllegalAction": 1,
+          "worker_timeout": 1
+        },
+        "score": 0.8541416566626651,
+        "unfinished": 16,
+        "unfinished_as_losses": 0.8517406962785115,
+        "unfinished_as_wins": 0.8565426170468188,
+        "unfinished_rate": 0.004801920768307323,
+        "win_rate": 0.8517406962785115,
+        "wins": 2838
+      },
+      "Control": {
+        "decisive_win_rate": 0.9097767048883525,
+        "draws": 0,
+        "finished": 3314,
+        "finished_score": 0.9097767048883525,
+        "finished_win_rate": 0.9097767048883525,
+        "games": 3334,
+        "games_with_fallbacks": 165,
+        "losses": 299,
+        "reasons": {
+          "apply_IllegalAction": 2,
+          "native_empty_menu": 3,
+          "step_limit": 10,
+          "turn_limit": 2,
+          "worker_timeout": 3
+        },
+        "score": 0.9073185362927415,
+        "unfinished": 20,
+        "unfinished_as_losses": 0.9043191361727655,
+        "unfinished_as_wins": 0.9103179364127174,
+        "unfinished_rate": 0.00599880023995201,
+        "win_rate": 0.9043191361727655,
+        "wins": 3015
+      },
+      "Midrange": {
+        "decisive_win_rate": 0.75661853188929,
+        "draws": 0,
+        "finished": 3324,
+        "finished_score": 0.75661853188929,
+        "finished_win_rate": 0.75661853188929,
+        "games": 3334,
+        "games_with_fallbacks": 126,
+        "losses": 809,
+        "reasons": {
+          "apply_IllegalAction": 2,
+          "native_empty_menu": 1,
+          "policy_concession": 2,
+          "step_limit": 4,
+          "turn_limit": 1
+        },
+        "score": 0.7558488302339532,
+        "unfinished": 10,
+        "unfinished_as_losses": 0.7543491301739652,
+        "unfinished_as_wins": 0.7573485302939412,
+        "unfinished_rate": 0.002999400119976005,
+        "win_rate": 0.7543491301739652,
+        "wins": 2515
+      },
+      "Ramp": {
+        "decisive_win_rate": 0.8072033898305084,
+        "draws": 0,
+        "finished": 3304,
+        "finished_score": 0.8072033898305084,
+        "finished_win_rate": 0.8072033898305084,
+        "games": 3332,
+        "games_with_fallbacks": 209,
+        "losses": 637,
+        "reasons": {
+          "policy_concession": 1,
+          "step_limit": 19,
+          "v2_apply_IllegalAction": 8
+        },
+        "score": 0.8046218487394958,
+        "unfinished": 28,
+        "unfinished_as_losses": 0.8004201680672269,
+        "unfinished_as_wins": 0.8088235294117647,
+        "unfinished_rate": 0.008403361344537815,
+        "win_rate": 0.8004201680672269,
+        "wins": 2667
+      },
+      "Tempo": {
+        "decisive_win_rate": 0.7768395657418576,
+        "draws": 0,
+        "finished": 3316,
+        "finished_score": 0.7768395657418576,
+        "finished_win_rate": 0.7768395657418576,
+        "games": 3334,
+        "games_with_fallbacks": 129,
+        "losses": 740,
+        "reasons": {
+          "apply_IllegalAction": 1,
+          "step_limit": 15,
+          "turn_limit": 2
+        },
+        "score": 0.7753449310137972,
+        "unfinished": 18,
+        "unfinished_as_losses": 0.7726454709058188,
+        "unfinished_as_wins": 0.7780443911217756,
+        "unfinished_rate": 0.005398920215956809,
+        "win_rate": 0.7726454709058188,
+        "wins": 2576
+      }
+    },
+    "play_draw": {
+      "draw": {
+        "decisive_win_rate": 0.7742518578027716,
+        "draws": 0,
+        "finished": 9958,
+        "finished_score": 0.7742518578027716,
+        "finished_win_rate": 0.7742518578027716,
+        "games": 10000,
+        "games_with_fallbacks": 509,
+        "losses": 2248,
+        "reasons": {
+          "apply_IllegalAction": 5,
+          "native_empty_menu": 2,
+          "policy_concession": 2,
+          "step_limit": 24,
+          "turn_limit": 3,
+          "v2_apply_CapacityExceeded(CapacityExceeded { resource: \"counter representation exhausted\" })": 1,
+          "v2_apply_IllegalAction": 3,
+          "worker_timeout": 2
+        },
+        "score": 0.7731,
+        "unfinished": 42,
+        "unfinished_as_losses": 0.771,
+        "unfinished_as_wins": 0.7752,
+        "unfinished_rate": 0.0042,
+        "win_rate": 0.771,
+        "wins": 7710
+      },
+      "play": {
+        "decisive_win_rate": 0.7975867269984918,
+        "draws": 0,
+        "finished": 9945,
+        "finished_score": 0.7975867269984918,
+        "finished_win_rate": 0.7975867269984918,
+        "games": 10000,
+        "games_with_fallbacks": 498,
+        "losses": 2013,
+        "reasons": {
+          "apply_IllegalAction": 6,
+          "native_empty_menu": 2,
+          "policy_concession": 3,
+          "step_limit": 33,
+          "turn_limit": 3,
+          "v2_apply_IllegalAction": 6,
+          "worker_timeout": 2
+        },
+        "score": 0.79595,
+        "unfinished": 55,
+        "unfinished_as_losses": 0.7932,
+        "unfinished_as_wins": 0.7987,
+        "unfinished_rate": 0.0055,
+        "win_rate": 0.7932,
+        "wins": 7932
+      }
+    },
+    "seat": {
+      "P0": {
+        "decisive_win_rate": 0.8319082587264862,
+        "draws": 0,
+        "finished": 9941,
+        "finished_score": 0.8319082587264862,
+        "finished_win_rate": 0.8319082587264862,
+        "games": 10000,
+        "games_with_fallbacks": 515,
+        "losses": 1671,
+        "reasons": {
+          "apply_IllegalAction": 4,
+          "native_empty_menu": 1,
+          "policy_concession": 3,
+          "step_limit": 42,
+          "turn_limit": 3,
+          "v2_apply_IllegalAction": 4,
+          "worker_timeout": 2
+        },
+        "score": 0.82995,
+        "unfinished": 59,
+        "unfinished_as_losses": 0.827,
+        "unfinished_as_wins": 0.8329,
+        "unfinished_rate": 0.0059,
+        "win_rate": 0.827,
+        "wins": 8270
+      },
+      "P1": {
+        "decisive_win_rate": 0.740012045773941,
+        "draws": 0,
+        "finished": 9962,
+        "finished_score": 0.740012045773941,
+        "finished_win_rate": 0.740012045773941,
+        "games": 10000,
+        "games_with_fallbacks": 492,
+        "losses": 2590,
+        "reasons": {
+          "apply_IllegalAction": 7,
+          "native_empty_menu": 3,
+          "policy_concession": 2,
+          "step_limit": 15,
+          "turn_limit": 3,
+          "v2_apply_CapacityExceeded(CapacityExceeded { resource: \"counter representation exhausted\" })": 1,
+          "v2_apply_IllegalAction": 5,
+          "worker_timeout": 2
+        },
+        "score": 0.7391,
+        "unfinished": 38,
+        "unfinished_as_losses": 0.7372,
+        "unfinished_as_wins": 0.741,
+        "unfinished_rate": 0.0038,
+        "win_rate": 0.7372,
+        "wins": 7372
+      }
+    },
+    "self_archetype": {
+      "Aggro": {
+        "decisive_win_rate": 0.8772355259169445,
+        "draws": 0,
+        "finished": 3299,
+        "finished_score": 0.8772355259169445,
+        "finished_win_rate": 0.8772355259169445,
+        "games": 3334,
+        "games_with_fallbacks": 174,
+        "losses": 405,
+        "reasons": {
+          "step_limit": 33,
+          "turn_limit": 1,
+          "v2_apply_IllegalAction": 1
+        },
+        "score": 0.8732753449310138,
+        "unfinished": 35,
+        "unfinished_as_losses": 0.8680263947210558,
+        "unfinished_as_wins": 0.8785242951409719,
+        "unfinished_rate": 0.010497900419916016,
+        "win_rate": 0.8680263947210558,
+        "wins": 2894
+      },
+      "Combo": {
+        "decisive_win_rate": 0.6973168525776304,
+        "draws": 0,
+        "finished": 3317,
+        "finished_score": 0.6973168525776304,
+        "finished_win_rate": 0.6973168525776304,
+        "games": 3332,
+        "games_with_fallbacks": 228,
+        "losses": 1004,
+        "reasons": {
+          "apply_IllegalAction": 1,
+          "native_empty_menu": 3,
+          "policy_concession": 2,
+          "step_limit": 5,
+          "v2_apply_IllegalAction": 2,
+          "worker_timeout": 2
+        },
+        "score": 0.6964285714285714,
+        "unfinished": 15,
+        "unfinished_as_losses": 0.6941776710684273,
+        "unfinished_as_wins": 0.6986794717887155,
+        "unfinished_rate": 0.004501800720288115,
+        "win_rate": 0.6941776710684273,
+        "wins": 2313
+      },
+      "Control": {
+        "decisive_win_rate": 0.7216370749322901,
+        "draws": 0,
+        "finished": 3323,
+        "finished_score": 0.7216370749322901,
+        "finished_win_rate": 0.7216370749322901,
+        "games": 3334,
+        "games_with_fallbacks": 224,
+        "losses": 925,
+        "reasons": {
+          "policy_concession": 3,
+          "step_limit": 1,
+          "turn_limit": 4,
+          "v2_apply_IllegalAction": 2,
+          "worker_timeout": 1
+        },
+        "score": 0.7209058188362327,
+        "unfinished": 11,
+        "unfinished_as_losses": 0.7192561487702459,
+        "unfinished_as_wins": 0.7225554889022195,
+        "unfinished_rate": 0.0032993401319736052,
+        "win_rate": 0.7192561487702459,
+        "wins": 2398
+      },
+      "Midrange": {
+        "decisive_win_rate": 0.8245243128964059,
+        "draws": 0,
+        "finished": 3311,
+        "finished_score": 0.8245243128964059,
+        "finished_win_rate": 0.8245243128964059,
+        "games": 3334,
+        "games_with_fallbacks": 92,
+        "losses": 581,
+        "reasons": {
+          "native_empty_menu": 1,
+          "step_limit": 18,
+          "v2_apply_IllegalAction": 3,
+          "worker_timeout": 1
+        },
+        "score": 0.8222855428914218,
+        "unfinished": 23,
+        "unfinished_as_losses": 0.8188362327534493,
+        "unfinished_as_wins": 0.8257348530293941,
+        "unfinished_rate": 0.006898620275944811,
+        "win_rate": 0.8188362327534493,
+        "wins": 2730
+      },
+      "Ramp": {
+        "decisive_win_rate": 0.7828967178560674,
+        "draws": 0,
+        "finished": 3321,
+        "finished_score": 0.7828967178560674,
+        "finished_win_rate": 0.7828967178560674,
+        "games": 3332,
+        "games_with_fallbacks": 192,
+        "losses": 721,
+        "reasons": {
+          "apply_IllegalAction": 10,
+          "v2_apply_CapacityExceeded(CapacityExceeded { resource: \"counter representation exhausted\" })": 1
+        },
+        "score": 0.7819627851140456,
+        "unfinished": 11,
+        "unfinished_as_losses": 0.78031212484994,
+        "unfinished_as_wins": 0.7836134453781513,
+        "unfinished_rate": 0.0033013205282112846,
+        "win_rate": 0.78031212484994,
+        "wins": 2600
+      },
+      "Tempo": {
+        "decisive_win_rate": 0.8124249699879952,
+        "draws": 0,
+        "finished": 3332,
+        "finished_score": 0.8124249699879952,
+        "finished_win_rate": 0.8124249699879952,
+        "games": 3334,
+        "games_with_fallbacks": 97,
+        "losses": 625,
+        "reasons": {
+          "turn_limit": 1,
+          "v2_apply_IllegalAction": 1
+        },
+        "score": 0.8122375524895021,
+        "unfinished": 2,
+        "unfinished_as_losses": 0.8119376124775045,
+        "unfinished_as_wins": 0.8125374925014996,
+        "unfinished_rate": 0.0005998800239952009,
+        "win_rate": 0.8119376124775045,
+        "wins": 2707
+      }
+    },
+    "starter": {
+      "P0": {
+        "decisive_win_rate": 0.7806004618937644,
+        "draws": 0,
+        "finished": 9959,
+        "finished_score": 0.7806004618937644,
+        "finished_win_rate": 0.7806004618937644,
+        "games": 10000,
+        "games_with_fallbacks": 480,
+        "losses": 2185,
+        "reasons": {
+          "apply_IllegalAction": 5,
+          "native_empty_menu": 1,
+          "policy_concession": 3,
+          "step_limit": 26,
+          "turn_limit": 4,
+          "v2_apply_CapacityExceeded(CapacityExceeded { resource: \"counter representation exhausted\" })": 1,
+          "v2_apply_IllegalAction": 1
+        },
+        "score": 0.77945,
+        "unfinished": 41,
+        "unfinished_as_losses": 0.7774,
+        "unfinished_as_wins": 0.7815,
+        "unfinished_rate": 0.0041,
+        "win_rate": 0.7774,
+        "wins": 7774
+      },
+      "P1": {
+        "decisive_win_rate": 0.7912308930008045,
+        "draws": 0,
+        "finished": 9944,
+        "finished_score": 0.7912308930008045,
+        "finished_win_rate": 0.7912308930008045,
+        "games": 10000,
+        "games_with_fallbacks": 527,
+        "losses": 2076,
+        "reasons": {
+          "apply_IllegalAction": 6,
+          "native_empty_menu": 3,
+          "policy_concession": 2,
+          "step_limit": 31,
+          "turn_limit": 2,
+          "v2_apply_IllegalAction": 8,
+          "worker_timeout": 4
+        },
+        "score": 0.7896,
+        "unfinished": 56,
+        "unfinished_as_losses": 0.7868,
+        "unfinished_as_wins": 0.7924,
+        "unfinished_rate": 0.0056,
+        "win_rate": 0.7868,
+        "wins": 7868
+      }
+    }
+  },
+  "candidate": "unified C round 125",
+  "complete_deals": {
+    "ahead": 3576,
+    "behind": 110,
+    "deals": 4926,
+    "excluded": 74,
+    "intervals": {
+      "decisive_win_rate": {
+        "estimate": 0.7864393016646366,
+        "high": 0.792326431181486,
+        "low": 0.7803999187982136,
+        "valid_draws": 5000
+      },
+      "finished_score": {
+        "estimate": 0.7864393016646366,
+        "high": 0.792326431181486,
+        "low": 0.7803999187982136,
+        "valid_draws": 5000
+      },
+      "finished_win_rate": {
+        "estimate": 0.7864393016646366,
+        "high": 0.792326431181486,
+        "low": 0.7803999187982136,
+        "valid_draws": 5000
+      },
+      "score": {
+        "estimate": 0.7864393016646366,
+        "high": 0.792326431181486,
+        "low": 0.7803999187982136,
+        "valid_draws": 5000
+      },
+      "unfinished_as_losses": {
+        "estimate": 0.7864393016646366,
+        "high": 0.792326431181486,
+        "low": 0.7803999187982136,
+        "valid_draws": 5000
+      },
+      "unfinished_as_wins": {
+        "estimate": 0.7864393016646366,
+        "high": 0.792326431181486,
+        "low": 0.7803999187982136,
+        "valid_draws": 5000
+      },
+      "unfinished_rate": {
+        "estimate": 0.0,
+        "high": 0.0,
+        "low": 0.0,
+        "valid_draws": 5000
+      },
+      "win_rate": {
+        "estimate": 0.7864393016646366,
+        "high": 0.792326431181486,
+        "low": 0.7803999187982136,
+        "valid_draws": 5000
+      }
+    },
+    "results": {
+      "decisive_win_rate": 0.7864393016646366,
+      "draws": 0,
+      "finished": 19704,
+      "finished_score": 0.7864393016646366,
+      "finished_win_rate": 0.7864393016646366,
+      "games": 19704,
+      "games_with_fallbacks": 967,
+      "losses": 4208,
+      "reasons": {},
+      "score": 0.7864393016646366,
+      "unfinished": 0,
+      "unfinished_as_losses": 0.7864393016646366,
+      "unfinished_as_wins": 0.7864393016646366,
+      "unfinished_rate": 0.0,
+      "win_rate": 0.7864393016646366,
+      "wins": 15496
+    },
+    "tied": 1240
+  },
+  "deals": 5000,
+  "games_csv_sha256": "75d62756419a851019f902ef2c30d8f5115a04e78d6845b490236e1a8e4d7ec0",
+  "inputs": {
+    "games.jsonl": "05d8c0deefa6fd5160a110126b163bcb8be23d958aff781d34bcb57abbecf0cb",
+    "protocol.json": "5f079cd9dda603516422bf5279ad4b00fd9c04ce24a6fbe02cb60e09db504ba9",
+    "schedule.json": "939d0529784029d764555e37a01de33dff3697fbbaa2b45343c5778f134b240b"
+  },
+  "intervals": {
+    "decisive_win_rate": {
+      "estimate": 0.7859116716072954,
+      "high": 0.7919971884727383,
+      "low": 0.7797598110647707,
+      "valid_draws": 5000
+    },
+    "finished_score": {
+      "estimate": 0.7859116716072954,
+      "high": 0.7919971884727383,
+      "low": 0.7797598110647707,
+      "valid_draws": 5000
+    },
+    "finished_win_rate": {
+      "estimate": 0.7859116716072954,
+      "high": 0.7919971884727383,
+      "low": 0.7797598110647707,
+      "valid_draws": 5000
+    },
+    "score": {
+      "estimate": 0.784525,
+      "high": 0.79065,
+      "low": 0.778375,
+      "valid_draws": 5000
+    },
+    "unfinished_as_losses": {
+      "estimate": 0.7821,
+      "high": 0.78835,
+      "low": 0.77585,
+      "valid_draws": 5000
+    },
+    "unfinished_as_wins": {
+      "estimate": 0.78695,
+      "high": 0.793,
+      "low": 0.78085,
+      "valid_draws": 5000
+    },
+    "unfinished_rate": {
+      "estimate": 0.00485,
+      "high": 0.0061,
+      "low": 0.00365,
+      "valid_draws": 5000
+    },
+    "win_rate": {
+      "estimate": 0.7821,
+      "high": 0.78835,
+      "low": 0.77585,
+      "valid_draws": 5000
+    }
+  },
+  "mode": "search",
+  "notes": [
+    "Round 125 earns one point for a win, half for a draw or unfinished start, and zero for a loss.",
+    "Win rate uses wins per scheduled start. Finished rates exclude unfinished games. Decisive rates also exclude draws.",
+    "Complete deals have all four natural outcomes. This sensitivity check can favor faster matchups.",
+    "Search fallbacks are failed planning attempts. A game with a fallback can still finish normally.",
+    "Intervals describe variation across deals for a fixed checkpoint. Deck lists can recur across deals. Subgroup splits are descriptive."
+  ],
+  "opponent": "Servo baseline v2",
+  "protocol": {
+    "adapter": "9058514d7f3d653a675d763444c8582f1efe73d6",
+    "arm": "v2",
+    "binary": "6e87e8d8f17de19b85dcf846c12f6428dfeac655932cc62fb7e36a32c5a566e7",
+    "candidate": "unified C round 125",
+    "catalog": "e18ddcbc2ec63ff9f393b26ec3afdfee970ae8a2e1eee1b8a6a398edd3b828c4",
+    "deals": 5000,
+    "engine": "ac30fb27408a64b763c8c50346ddeae5f075e4ea",
+    "games": 20000,
+    "mode": "search",
+    "model_manifest": "74c7c680e8fa7ba48c5dbf68587347c3385ad018913b0a2cad2abeed45752fe2",
+    "opponent": "Servo baseline v2",
+    "sampled": "69dcaf45a8dd85b1452247f6098602bfcbfeb94a025f6f8c12a6c2e23bdd2543",
+    "schedule": "939d0529784029d764555e37a01de33dff3697fbbaa2b45343c5778f134b240b",
+    "schema": 259,
+    "seconds": 480,
+    "seed": 2026122801,
+    "servo": "a9e4b6438642ef713f99161bc3367a42de365aa8",
+    "settings": {
+      "from_turn": 3,
+      "gate": "focus",
+      "greedy_baseline": false,
+      "max_attempts": 80,
+      "max_pass_prior": 0.98,
+      "max_prior": 1.0,
+      "mode": "search",
+      "per_turn": 8,
+      "search": {
+        "adaptive_sigma": 1.96,
+        "depth": 8,
+        "exploration": 0.65,
+        "extra_per_action": 0,
+        "horizon": "fixed",
+        "margin": 0.04,
+        "max_lines": 2048,
+        "max_worlds": 6,
+        "model": "sampled",
+        "scoring_threads": 1,
+        "steps": 400,
+        "time_ms": 0,
+        "tree_rounds": 0,
+        "uncertainty": 0.0,
+        "uniform": false,
+        "verify_worlds": 0,
+        "width": 6,
+        "worlds": 6
+      },
+      "seed": 1886151022,
+      "trace": 0
+    },
+    "starter_manifest": "00d4f49c704c7dae2127334a9166eb0ec0c743c431c28b043b5e998de40080c2",
+    "starter_sampled": "53c4773099de0eb2e63491750801053c67b4f49361058dad5cbb498c46204aed",
+    "step_limit": 6000,
+    "temperature": 0.5,
+    "turn_limit": 50
+  },
+  "results": {
+    "decisive_win_rate": 0.7859116716072954,
+    "draws": 0,
+    "finished": 19903,
+    "finished_score": 0.7859116716072954,
+    "finished_win_rate": 0.7859116716072954,
+    "games": 20000,
+    "games_with_fallbacks": 1007,
+    "losses": 4261,
+    "reasons": {
+      "apply_IllegalAction": 11,
+      "native_empty_menu": 4,
+      "policy_concession": 5,
+      "step_limit": 57,
+      "turn_limit": 6,
+      "v2_apply_CapacityExceeded(CapacityExceeded { resource: \"counter representation exhausted\" })": 1,
+      "v2_apply_IllegalAction": 9,
+      "worker_timeout": 4
+    },
+    "score": 0.784525,
+    "unfinished": 97,
+    "unfinished_as_losses": 0.7821,
+    "unfinished_as_wins": 0.78695,
+    "unfinished_rate": 0.00485,
+    "win_rate": 0.7821,
+    "wins": 15642
+  },
+  "score_and_95pct": [
+    0.784525,
+    0.778375,
+    0.79065
+  ],
+  "search": {
+    "attempts": 464548,
+    "changed": 89202,
+    "changed_per_completed": 0.19563944371215328,
+    "completed": 455951,
+    "fallback_attempts": 8597,
+    "fallback_rate": 0.018506160827298793,
+    "fallbacks": {
+      "apply_IllegalAction": 113,
+      "conflicting_library_look": 8,
+      "engine_panic": 10,
+      "native_empty_menu": 78,
+      "no_compatible_list": 688,
+      "own_inventory": 112,
+      "player_control": 300,
+      "private search, hidden exile or secret choice": 4663,
+      "rollout_step_limit": 272,
+      "rollout_turn_limit": 8,
+      "unaccounted_physical_card": 908,
+      "unknown_stack_card": 56,
+      "unresolved face-down interaction": 121,
+      "unresolved_library_insertion": 241,
+      "unsupported zone or phased permanent": 29,
+      "unsupported_slot_inventory": 774,
+      "unwitnessed generated object": 216
+    },
+    "finished_with_fallbacks": 979,
+    "games_with_attempts": 19919,
+    "games_with_changed_actions": 17547,
+    "games_with_completed_search": 19885,
+    "games_with_fallbacks": 1007,
+    "unfinished_with_fallbacks": 28
+  }
+}
