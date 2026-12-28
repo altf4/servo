@@ -1,0 +1,40 @@
+{
+  "experiment": "Scratch supervised A and C, refreshed 150k, December 24 2026",
+  "parent": null,
+  "actor": {
+    "A": "one-way, one pass, width 32",
+    "C": "simultaneous bidirectional pass at width 32, shared projection, four independent reverse embeddings"
+  },
+  "dataset": "imitation-expanded-20261214/rustmage-ed9af17267/feature-refresh/staged-corrected/dataset.json",
+  "dataset_sha256": "2a77781cbb5b683adc25ee409e5bae6c57f6ec704efde12c02e20ae30a24c0e5",
+  "training_protocol_sha256": "bc44abce4e54265c3f589361a7f0409e097e55331e3af1495214bd2e4930f2de",
+  "fingerprint": "e045ce35ae41651784e1b104fdcdafd42b880d94a6d204e9a804f5a3edf464de",
+  "shared_initial_actor": "72985454010ed3a1b37e251ffc6f2cf5268cc1475e6697a3f2f5afb89e3113d5",
+  "initial_critic": "937fbbb5101ba199d2da460135f2a9582cc1ef084df6d995c4f48e17c2810448",
+  "seed": 42,
+  "reverse_seed": 42004,
+  "epochs": 10,
+  "patience": 3,
+  "batch_size": 256,
+  "learning_rate": 0.0003,
+  "selection": "lowest complete validation cross entropy, earlier epoch breaks ties",
+  "captures": 150047,
+  "partitions": {
+    "training": [2345, 9533366, 38404, 118754],
+    "validation": [2345, 2415904, 10595, 29984]
+  },
+  "opponent": "belief-search-rl-100k-2026-12-18",
+  "control_sha256": "2ed41f177c37f5fd29d8a587cf5c07df46d3c266010f07be5472889934a40b90",
+  "search_support": "Freeze Control's reader, leaf evaluator, leaf identity and engine for both players. Replace the entire action policy including its card identities.",
+  "evaluation": {
+    "primary": "Both trained players separately against frozen Control with the same full search. Paired C minus A on the same deals.",
+    "secondary": "Both vs frozen Control with search disabled on both seats. Also test C with reverse computation disabled and unchanged learned shared weights.",
+    "selection": "sampled",
+    "temperature": 0.5,
+    "workers": 48,
+    "score": "win 1, loss 0, draw or unfinished 0.5. Resample four-game deals keeping every arm together, 5000 replicates seed 42.",
+    "search": {"seed": 202612241510, "models": ["C", "A"], "max_deals": 2500},
+    "policy": {"seed": 202612241520, "models": ["C", "A", "C_off"], "max_deals": 2500},
+    "stopping_rule": "Use whole deals in order, ending by fixed deal cap or time limit, independent of match results."
+  }
+}

@@ -1,0 +1,109 @@
+diff --git a/native/belief-search/src/trace_rl.rs b/native/belief-search/src/trace_rl.rs
+index f31120d..58d14e7 100644
+--- a/native/belief-search/src/trace_rl.rs
++++ b/native/belief-search/src/trace_rl.rs
+@@ -1,9 +1,9 @@
+-//! One BSPPO001 file per completed game. This sink is owned by the real
++//! One BSPPO001 (legacy) or BSPPO002 (unified) file per completed game. This sink is owned by the real
+ //! match driver and never by a pilot, planner or simulated line. Drop the
+ //! entire sink if the game fails. All numeric fields are little endian.
+ //!
+ //! Header: magic[8], seat-zero reward i32, decision count u32.
+-//! Decision: seat u32, flags u32, revision u64, byte-counted audit JSON,
++//! Decision: seat u32, flags u32, revision u64, signed f32 baseline (002 only), byte-counted audit JSON,
+ //! factor count u32, factors in sampling order.
+ //! Factor: chosen u32, option count u32, f64 probabilities, 19 arrays
+ //! in v6 order (each a u32 length then that many i32 or f32 entries).
+@@ -22,10 +22,12 @@ pub(crate) struct Trace {
+     rows: Vec<u8>,
+     count: u32,
+     last_revision: Option<u64>,
++    unified: bool,
+ }
+
+ #[derive(Default)]
+ pub(crate) struct Pending {
++    baseline: Option<f32>,
+     factors: Vec<u8>,
+     count: u32,
+     menus: Vec<Vec<Value>>,
+@@ -110,6 +112,7 @@ struct Audit<'a> {
+ impl Trace {
+     pub(crate) fn begin(&mut self) -> &mut Pending {
+         let p = &mut self.pending;
++        p.baseline = None;
+         p.factors.clear();
+         p.menus.clear();
+         p.count = 0;
+@@ -117,6 +120,17 @@ impl Trace {
+         p
+     }
+
++    pub(crate) fn has_draw(&self) -> bool {
++        self.pending.count != 0
++    }
++    pub(crate) fn baseline(&mut self, value: f32) -> Result<()> {
++        if !self.has_draw() || self.pending.baseline.is_some() || !(-1.0..=1.0).contains(&value) {
++            return Err("invalid signed baseline".into());
++        }
++        self.pending.baseline = Some(value);
++        Ok(())
++    }
++
+     /// Called only after a successful real dispatch. Guard-only and
+     /// singleton menus have no draw, even when the engine advanced.
+     pub(crate) fn commit(
+@@ -162,6 +176,13 @@ impl Trace {
+         rows.extend_from_slice(&length(menu.actor.index())?);
+         rows.extend_from_slice(&flags.to_le_bytes());
+         rows.extend_from_slice(&menu.revision.to_le_bytes());
++        if self.count != 0 && self.unified != p.baseline.is_some() {
++            return Err("mixed baseline formats".into());
++        }
++        self.unified = p.baseline.is_some();
++        if let Some(value) = p.baseline {
++            rows.extend_from_slice(&value.to_le_bytes());
++        }
+         let pos = rows.len();
+         rows.extend_from_slice(&[0; 4]);
+         serde_json::to_writer(&mut *rows, &audit).map_err(|e| e.to_string())?;
+@@ -182,7 +203,12 @@ impl Trace {
+         if !(-1..=1).contains(&reward0) {
+             return Err("invalid terminal training reward".into());
+         }
+-        w.write_all(b"BSPPO001").map_err(io)?;
++        w.write_all(if self.unified {
++            b"BSPPO002"
++        } else {
++            b"BSPPO001"
++        })
++        .map_err(io)?;
+         w.write_all(&i32::from(reward0).to_le_bytes()).map_err(io)?;
+         w.write_all(&self.count.to_le_bytes()).map_err(io)?;
+         w.write_all(&self.rows).map_err(io)?;
+@@ -361,6 +387,25 @@ mod tests {
+         assert_eq!(word(&b, 36 + word(&b, 32)), 2);
+     }
+
++    #[test]
++    fn signed_visible_baseline_precedes_audit_and_cannot_be_missing() {
++        let mut t = Trace::default();
++        let mut m = menu();
++        t.begin().factor(&record(), 0, &m.prior, None).unwrap();
++        assert!(t.baseline(f32::NAN).is_err());
++        t.baseline(-0.375).unwrap();
++        assert!(t.baseline(0.).is_err());
++        t.commit(&m, 0, None).unwrap();
++        let mut b = vec![];
++        t.write(&mut b, 0).unwrap();
++        assert_eq!(&b[..8], b"BSPPO002");
++        assert_eq!(&b[32..36], &(-0.375f32).to_le_bytes());
++        assert_eq!(word(&b, 40 + word(&b, 36)), 1);
++        m.revision += 1;
++        t.begin().factor(&record(), 0, &m.prior, None).unwrap();
++        assert!(t.commit(&m, 0, None).is_err());
++    }
++
+     #[test]
+     fn ppo_discard_uncommitted_draw_and_validate_probabilities() {
+         let mut t = Trace::default();

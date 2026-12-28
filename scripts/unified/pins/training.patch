@@ -1,0 +1,945 @@
+diff --git a/native/belief-search/src/actor.rs b/native/belief-search/src/actor.rs
+index e6f31a9..19651ee 100644
+--- a/native/belief-search/src/actor.rs
++++ b/native/belief-search/src/actor.rs
+@@ -1,5 +1,6 @@
+ //! Direct, stateless v6 actor inference. No value layer is loaded.
+-//! Keep original role offsets, directed messages and weighted reference pooling.
++//! Original v6 assets remain one-way. An explicit reverse table enables the
++//! bidirectional variant without changing the encoder or the search interface.
+
+ use crate::{
+     Result,
+@@ -14,6 +15,7 @@ pub struct Actor {
+     local: Vec<Node>,
+     context: Vec<Node>,
+     relation: Vec<Node>,
++    reverse: Option<Vec<Node>>,
+     node_projection: Dense<32>,
+     message: Dense<32>,
+     global: Dense<32>,
+@@ -56,11 +58,21 @@ impl Actor {
+             return Err("identity layer schema".into());
+         }
+         id_node.kernel.truncate(48);
++        let reverse_key = "actor.reverse_relation_embedding.0";
++        let reverse = w
++            .contains(reverse_key)
++            .then(|| w.rows(reverse_key))
++            .transpose()?;
++        let relation = w.rows("actor.relation_embedding.0")?;
++        if relation.len() != 4 || reverse.as_ref().is_some_and(|r| r.len() != 4) {
++            return Err("expected four v6 relation types per direction".into());
++        }
+         Ok(Self {
+             node: w.rows("actor.node_embedding.0")?,
+             local: w.rows("actor.local_embedding.0")?,
+             context: w.rows("actor.context_embedding.0")?,
+-            relation: w.rows("actor.relation_embedding.0")?,
++            relation,
++            reverse,
+             node_projection: Dense::load(w, "actor.node_projection")?,
+             message: Dense::load(w, "actor.message_projection")?,
+             global: Dense::load(w, "actor.global_projection")?,
+@@ -123,6 +135,18 @@ impl Actor {
+                     .map(relu);
+                 add(&mut s.messages[a], &m, 1.);
+             }
++            if let Some(reverse) = &self.reverse {
++                // One simultaneous pass. Both directions read the same original
++                // node states and share the projection, but use different types.
++                for &[a, b, k] in r.i(10).as_chunks::<3>().0 {
++                    let (a, b) = (a as usize, b as usize);
++                    let m = self
++                        .message
++                        .apply(&[&s.nodes[b], &s.nodes[a], &reverse[k as usize]])
++                        .map(relu);
++                    add(&mut s.messages[b], &m, 1.);
++                }
++            }
+             for (v, m) in s.nodes.iter_mut().zip(&s.messages) {
+                 add(v, m, 1.);
+             }
+diff --git a/native/belief-search/src/assets.rs b/native/belief-search/src/assets.rs
+index 3d19e1c..3f6eb48 100644
+--- a/native/belief-search/src/assets.rs
++++ b/native/belief-search/src/assets.rs
+@@ -53,10 +53,28 @@ pub fn digest(path: &Path) -> Result<String> {
+     }
+     Ok(String::from_utf8_lossy(&answer.stdout[..64]).to_string())
+ }
++
++/// Original imitation players and explicitly shared RL players use the
++/// policy's card vectors. Legacy RL players require a separate frozen table.
++pub(crate) fn frozen_leaf(dir: &Path, meta: &Value) -> Result<bool> {
++    match meta.get("shared_leaf") {
++        None | Some(Value::Bool(false)) => Ok(meta.get("rl").is_some()),
++        Some(Value::Bool(true)) if meta["rl"].is_object() => {
++            if meta["files"].get("leaf-identity.f32").is_some()
++                || dir.join("leaf-identity.f32").try_exists().map_err(io)?
++            {
++                return Err("ambiguous shared leaf asset".into());
++            }
++            Ok(false)
++        }
++        _ => Err("invalid shared leaf setting".into()),
++    }
++}
++
+ pub fn manifest(dir: &Path) -> Result<Value> {
+     let file = dir.join("manifest.json");
+     let meta: Value = read(file)?;
+-    if meta.get("rl").is_some()
++    if frozen_leaf(dir, &meta)?
+         && meta["files"]["leaf-identity.f32"] != digest(&dir.join("leaf-identity.f32"))?
+     {
+         return Err("model file mismatch leaf-identity.f32".into());
+@@ -74,3 +92,23 @@ pub fn manifest(dir: &Path) -> Result<Value> {
+     }
+     Ok(meta)
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use serde_json::json;
++
++    #[test]
++    fn leaf_source_preserves_legacy_layouts_and_rejects_ambiguity() {
++        let dir = std::env::temp_dir().join("unused-leaf-test");
++        assert!(!frozen_leaf(&dir, &json!({})).unwrap());
++        assert!(frozen_leaf(&dir, &json!({"rl":{}})).unwrap());
++        assert!(frozen_leaf(&dir, &json!({"rl":{}, "shared_leaf":false})).unwrap());
++        let mut meta = json!({"rl":{}, "shared_leaf":true, "files":{}});
++        assert!(!frozen_leaf(&dir, &meta).unwrap());
++        meta["files"]["leaf-identity.f32"] = json!("digest");
++        assert!(frozen_leaf(&dir, &meta).is_err());
++        assert!(frozen_leaf(&dir, &json!({"shared_leaf":true})).is_err());
++        assert!(frozen_leaf(&dir, &json!({"rl":{}, "shared_leaf":1})).is_err());
++    }
++}
+diff --git a/native/belief-search/src/cli.rs b/native/belief-search/src/cli.rs
+index 4d4156e..3407a3e 100644
+--- a/native/belief-search/src/cli.rs
++++ b/native/belief-search/src/cli.rs
+@@ -7,6 +7,7 @@ use std::{env, path::Path};
+ const HELP: &str = r#"belief-search
+   defaults
+   verify-control RELEASE_DIR
++  verify-unified RELEASE_DIR PARENT_DIR VISIBLE_F32 LEAVES_F32
+   rl CONTROL INITIAL_READER LEARNER WORK_DIR WORKERS bench|pilot|start|resume|first
+   rl-charts WORK_DIR
+   rl-check CONTROL NEW_DIR
+@@ -43,6 +44,19 @@ See native/belief-search/README.md for runtime pins and protocols."#;
+ pub fn run() -> Result<()> {
+     let args: Vec<String> = env::args().skip(1).collect();
+     match args.as_slice() {
++        [cmd, release, parent, visible, leaves] if cmd == "verify-unified" => {
++            let root = Path::new(release);
++            crate::control::identity(root)?;
++            crate::control::identity(Path::new(parent))?;
++            let report = value::verify_unified(
++                root,
++                Path::new(parent),
++                Path::new(visible),
++                Path::new(leaves),
++            )?;
++            println!("{report}");
++            Ok(())
++        }
+         [cmd, dir] if cmd == "verify-control" => {
+             let control = crate::Control::load(Path::new(dir))?;
+             println!("{}", control.release());
+diff --git a/native/belief-search/src/control.rs b/native/belief-search/src/control.rs
+index 535821d..7b2608e 100644
+--- a/native/belief-search/src/control.rs
++++ b/native/belief-search/src/control.rs
+@@ -9,12 +9,16 @@ use crate::{
+ use serde_json::{Value, json};
+ use std::path::Path;
+
+-// Preserve the old receipt for sealed matches and for renamed fleet directories.
++// Preserve earlier receipts for sealed matches and renamed fleet directories.
+ const IMITATION: &str = "7988774fd11afbe80cc0a8f095fa846336bacf23f85c9c8012689a07b156b579";
+ const RL_100K: &str = "a6b980795dafc21985824a65489c99f6af62008aea87bd9df002ad1318d7d257";
++const UNIFIED: &str = "825ec246057c9c900c10dc593e05dafc66e50942679dd89c0aa79938728aaf42";
++const SHARED: &str = "513233a5901cf04d08a2726ca64e53736c7fe1fd308f79f6ce6e436576645d6c";
+
+ fn release(protocol: &str) -> Result<&'static str> {
+     match protocol {
++        UNIFIED => Ok("belief-search-unified-2026-12-25"),
++        SHARED => Ok("belief-search-shared-2026-12-25"),
+         RL_100K => Ok("belief-search-rl-100k-2026-12-18"),
+         IMITATION => Ok("belief-search-150k-2026-12-17"),
+         _ => Err("unrecognized Control evaluation protocol".into()),
+@@ -64,10 +68,10 @@ fn checked_identity(root: &Path) -> Result<(&'static str, Value)> {
+     let name = release(&protocol)?;
+     let receipt: Value = read(path)?;
+     let config: Value = read(root.join("control.json"))?;
+-    // The final RL panel records the old opponent's absolute path. Do not
+-    // select that opponent in a new match or require its files on a worker.
++    // The RL panels record the old opponent's absolute path. Do not select
++    // that opponent in a new match or require its files on a worker.
+     let mut expected = receipt["config"].clone();
+-    if protocol == RL_100K {
++    if matches!(protocol.as_str(), RL_100K | SHARED) {
+         expected
+             .as_object_mut()
+             .ok_or("invalid Control profile")?
+@@ -99,8 +103,13 @@ mod tests {
+             release(RL_100K).unwrap(),
+             "belief-search-rl-100k-2026-12-18"
+         );
++        assert_eq!(release(SHARED).unwrap(), "belief-search-shared-2026-12-25");
++        assert_eq!(
++            release(UNIFIED).unwrap(),
++            "belief-search-unified-2026-12-25"
++        );
+         assert!(release("control").is_err());
+-        // The follow-up policy-only opponent is evidence, not a third player.
++        // The follow-up policy-only evaluation has no separate release.
+         assert!(
+             release("2fe040e0ffd6505893c6c2eca7ee9fe9a77eaf9b9fefc19d1ca1578b55ab0435").is_err()
+         );
+diff --git a/native/belief-search/src/leaf.rs b/native/belief-search/src/leaf.rs
+index 3186bcd..24dda76 100644
+--- a/native/belief-search/src/leaf.rs
++++ b/native/belief-search/src/leaf.rs
+@@ -107,12 +107,12 @@ impl Projection {
+         if rows.len() != bank.len() || p.actor.identity.len() != ids.len() + 1 {
+             return Err("leaf table shape".into());
+         }
+-        // Children train the actor's lookup table independently. The value
+-        // model must continue seeing the embeddings it was fitted with.
++        // Only legacy RL exports keep a separate table for the evaluator.
++        // Shared releases use the same one-based card IDs as the actor.
+         let frozen = dir.join("leaf-identity.f32");
+         let manifest: serde_json::Value = json(dir.join("manifest.json"))?;
+         let rows_id;
+-        let identity = if manifest.get("rl").is_some() {
++        let identity = if crate::assets::frozen_leaf(dir, &manifest)? {
+             if crate::assets::digest(&frozen)?
+                 != "5f56ce3eb580486a2705c5bfe1174ea15fc7a7898833a40d4412d8a71dff852c"
+             {
+@@ -167,14 +167,29 @@ impl Projection {
+     /// library identities are ever used. The visible model masks one hand.
+     pub fn pair(&self, g: &Game, v: &Observation) -> Pair {
+         let other = g.observe(v.viewer.other());
++        let cards = other
++            .objects
++            .iter()
++            .filter(|o| o.owner == other.viewer && o.zone == Zone::Hand)
++            .map(|o| o.card);
++        self.project(v, cards)
++    }
++
++    /// The acting seat's observation and only verified opposing cards.
++    pub(crate) fn visible(&self, v: &Observation, known: &[Card]) -> Pair {
++        self.project(v, known.iter().copied())
++    }
++
++    fn project(&self, v: &Observation, opposing: impl Iterator<Item = Card>) -> Pair {
+         let mut x = [[0f32; WIDTH]; 2];
+-        for view in [v, &other] {
+-            for o in &view.objects {
+-                if o.owner == view.viewer && o.zone == Zone::Hand {
+-                    self.add(&mut x[o.owner.index()], HAND, o.card);
+-                }
++        for o in &v.objects {
++            if o.owner == v.viewer && o.zone == Zone::Hand {
++                self.add(&mut x[o.owner.index()], HAND, o.card);
+             }
+         }
++        for card in opposing {
++            self.add(&mut x[v.viewer.other().index()], HAND, card);
++        }
+         for o in &v.objects {
+             if o.zone == Zone::Graveyard {
+                 x[o.owner.index()][11] += 1.;
+@@ -276,3 +291,50 @@ impl Projection {
+         x
+     }
+ }
++
++fn prompt(v: &Observation) -> u32 {
++    match v.decision {
++        "priority" if boundary(v) => 0,
++        "mulligan" | "bottom" | "opening_hand" => 1,
++        "attackers" => 2,
++        "blockers" => 3,
++        "targets" | "retarget" | "target_amount" | "target_counter_removal" => 4,
++        "x" | "plot_x" | "mana_rollback" | "mana_lot_spend" | "convoke" | "delve" | "improvise"
++        | "kicker" | "bargain" => 5,
++        p if p.ends_with("_cost") || p.ends_with("_costs") || p.ends_with("_payment") => 5,
++        "spell_mode" => 6,
++        _ => 7,
++    }
++}
++
++impl Projection {
++    pub(crate) fn ppo_input(&self, v: &Observation) -> Result<[[f32; WIDTH + 8]; 2]> {
++        if v.outcome.is_some() || v.actor != Some(v.viewer) {
++            return Err("expected the acting player's observation".into());
++        }
++        let other = v.viewer.other();
++        let known: Vec<_> = v
++            .objects
++            .iter()
++            .filter(|o| {
++                o.zone == Zone::Hand && o.owner == other && v.known_hand.contains(&o.reference)
++            })
++            .map(|o| o.card)
++            .collect();
++        let total = v.players[other.index()].hand_count as usize;
++        if known.len() > total {
++            return Err("known hand exceeds public count".into());
++        }
++
++        let pair = self.visible(v, &known);
++        let mut x = [[0.; WIDTH + 8]; 2];
++        x[0][..WIDTH].copy_from_slice(&pair[v.viewer.index()]);
++        x[1][..WIDTH].copy_from_slice(&pair[other.index()]);
++        x[1][WIDTH] = flag(known.len() < total);
++        let code = prompt(v) as usize;
++        if code != 0 {
++            x[0][WIDTH + code] = 1.;
++        }
++        Ok(x)
++    }
++}
+diff --git a/native/belief-search/src/live.rs b/native/belief-search/src/live.rs
+index 8cf8c4b..114b39c 100644
+--- a/native/belief-search/src/live.rs
++++ b/native/belief-search/src/live.rs
+@@ -22,6 +22,13 @@ use std::{
+ pub struct Models(Arc<Loaded>);
+
+ impl Models {
++    /// Signed PPO baseline from the acting seat's observation before sampling.
++    /// This reads the same network used for complete-hand search cutoffs.
++    pub fn ppo_value(&self, view: &rustmage::Observation) -> Result<f32> {
++        let x = self.0.core.projection.ppo_input(view)?;
++        self.0.models.sampled.signed_visible(&x)
++    }
++
+     pub fn load(assets: &Path, values: &Path) -> Result<Self> {
+         crate::assets::manifest(assets)?;
+         Ok(Self(Arc::new(Loaded::new(assets, values)?)))
+diff --git a/native/belief-search/src/net.rs b/native/belief-search/src/net.rs
+index 5db3953..a621f21 100644
+--- a/native/belief-search/src/net.rs
++++ b/native/belief-search/src/net.rs
+@@ -21,6 +21,10 @@ impl FromIterator<(String, (Vec<usize>, Vec<f32>))> for Weights {
+ }
+
+ impl Weights {
++    pub fn contains(&self, key: &str) -> bool {
++        self.0.contains_key(key)
++    }
++
+     pub fn read(path: &Path) -> Result<Self> {
+         let index: BTreeMap<String, (usize, Vec<usize>)> = json(path.join("tables.json"))?;
+         let bytes = fs::read(path.join("weights.f32")).map_err(|e| e.to_string())?;
+diff --git a/native/belief-search/src/pool.rs b/native/belief-search/src/pool.rs
+index 8b9ab73..d6a48f6 100644
+--- a/native/belief-search/src/pool.rs
++++ b/native/belief-search/src/pool.rs
+@@ -244,7 +244,7 @@ mod linux {
+         Ok(())
+     }
+ }
+-#[cfg(all(feature = "fleet", target_os = "linux"))]
++#[cfg(target_os = "linux")]
+ pub(crate) use linux::leased;
+ #[cfg(target_os = "linux")]
+ pub use linux::run;
+diff --git a/native/belief-search/src/rl.rs b/native/belief-search/src/rl.rs
+index a920d4f..4a98235 100644
+--- a/native/belief-search/src/rl.rs
++++ b/native/belief-search/src/rl.rs
+@@ -1062,7 +1062,20 @@ impl Run {
+         Ok(())
+     }
+ }
++#[path = "rl_actor.rs"]
++mod actor_batch;
++#[cfg(target_os = "linux")]
++#[path = "rl_paired.rs"]
++mod paired;
++
+ pub fn command(cmd: &str, args: &[String]) -> Result<()> {
++    #[cfg(target_os = "linux")]
++    if cmd == "rl" && args.first().is_some_and(|s| s == "paired-actors") {
++        return paired::run(&args[1..]);
++    }
++    if cmd == "rl" && args.first().is_some_and(|s| s == "actor-batch") {
++        return actor_batch::run(&args[1..]);
++    }
+     if let ("rl-check", [control, out]) = (cmd, args) {
+         return check(Path::new(control), Path::new(out));
+     }
+diff --git a/native/belief-search/src/rl_actor.rs b/native/belief-search/src/rl_actor.rs
+new file mode 100644
+index 0000000..1e49353
+--- /dev/null
++++ b/native/belief-search/src/rl_actor.rs
+@@ -0,0 +1,64 @@
++//! A fresh, self-contained collection for an actor-only experiment. No
++//! admission into, or mutation of, the four-network continuation protocol.
++use super::{
++    Catalog, Path, Result, collect, digest, io, json, load, manifest, profile, save, starts,
++};
++use std::fs;
++
++pub(super) fn run(args: &[String]) -> Result<()> {
++    let [control, model, out, workers, count, round, domain] = args else {
++        return Err("rl actor-batch CONTROL MODEL NEW_BATCH WORKERS GAMES ROUND DOMAIN".into());
++    };
++    let workers = workers.parse::<usize>().map_err(|_| "workers")?;
++    let target = count.parse::<usize>().map_err(|_| "games")?;
++    let round = round.parse::<usize>().map_err(|_| "round")?;
++    let domain = domain.parse::<u64>().map_err(|_| "domain")?;
++    if !(1..=48).contains(&workers)
++        || !(2..=1000).contains(&target)
++        || !(126..=1000).contains(&round)
++        || !(10000..=99999).contains(&domain)
++    {
++        return Err("invalid actor collection budget or seed domain".into());
++    }
++    let control = Path::new(control).canonicalize().map_err(io)?;
++    let model = Path::new(model).canonicalize().map_err(io)?;
++    let cfg = profile(&control)?;
++    let catalog = control.join("family-decks.json");
++    let sets = Catalog::read(&catalog)?;
++    let schedule = starts(&sets, round, target + target / 2, domain);
++    let assets = load(&model)?;
++    fs::create_dir(out).map_err(io)?;
++    let out = Path::new(out).canonicalize().map_err(io)?;
++    let plan = out.join("schedule.json");
++    save(&plan, &json!(schedule))?;
++    save(
++        &out.join("protocol.json"),
++        &json!({
++            "model":manifest(&model.join("assets"))?, "catalog":digest(&catalog)?,
++            "control":crate::control::identity(&control)?, "settings":cfg.player,
++            "selection":"sampled", "temperature":0.5, "both_seats":"self-play",
++            "round":round, "seed":42, "domain":domain, "schedule_seed":super::seed(round,domain),
++            "schedule":digest(&plan)?, "target":target, "workers":workers,
++            "binary":digest(&std::env::current_exe().map_err(io)?)?,
++        }),
++    )?;
++    let (games, stats) = collect(
++        &assets,
++        &sets,
++        &cfg.player,
++        &schedule,
++        target,
++        &out.join("games"),
++        workers,
++        true,
++    )?;
++    if games.len() != target || stats["completed"] == 0 {
++        return Err("incomplete actor training batch or inactive search".into());
++    }
++    save(
++        &out.join("batch.json"),
++        &json!({"round":round,"games":games}),
++    )?;
++    println!("Round {round} self-play {stats}");
++    Ok(())
++}
+diff --git a/native/belief-search/src/rl_paired.rs b/native/belief-search/src/rl_paired.rs
+new file mode 100644
+index 0000000..7fe29a7
+--- /dev/null
++++ b/native/belief-search/src/rl_paired.rs
+@@ -0,0 +1,217 @@
++//! Queue matched comparisons together. Every admitted deal schedules four
++//! games for every model. Time can limit admission, never replace a result.
++use super::{
++    Catalog, Mode, Opponent, Path, PathBuf, Result, Value, digest, fs, io, json, load, manifest,
++    panel, profile, read, save,
++};
++use crate::pool::{self, Lease};
++use serde::Deserialize;
++use std::{
++    fs::File,
++    io::{BufWriter, Write},
++    time::{Instant, SystemTime, UNIX_EPOCH},
++};
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Plan {
++    models: Vec<PathBuf>,
++    mode: Mode,
++    schedule_seed: u64,
++    max_deals: usize,
++    last_new_deal_unix: u64,
++    workers: usize,
++}
++
++fn now() -> Result<u64> {
++    Ok(SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .map_err(|e| e.to_string())?
++        .as_secs())
++}
++
++// Alternate which model is launched first, without changing either player's
++// RNG keys. Every arm sees the same four-game schedule and seat IDs.
++fn assignment(job: usize, arms: usize) -> (usize, usize) {
++    let i = job / arms;
++    ((job % arms + i) % arms, i)
++}
++
++fn lease(next: &mut usize, n: usize, arms: usize, expired: bool) -> Lease {
++    if *next == n || (expired && next.is_multiple_of(4 * arms)) {
++        return Lease::End;
++    }
++    *next += 1;
++    Lease::Game(*next - 1)
++}
++
++pub(super) fn run(args: &[String]) -> Result<()> {
++    let [control, config, out] = args else {
++        return Err("rl paired-actors CONTROL PLAN.json NEW_PANEL".into());
++    };
++    let control = Path::new(control).canonicalize().map_err(io)?;
++    let mut profile = profile(&control)?;
++    let plan: Plan = read(config)?;
++    let arms = plan.models.len();
++    if !(1..=4).contains(&arms)
++        || !(1..=48).contains(&plan.workers)
++        || !(1..=20000).contains(&plan.max_deals)
++        || plan.last_new_deal_unix <= now()?
++    {
++        return Err("invalid paired panel size or deadline".into());
++    }
++    let catalog = control.join("family-decks.json");
++    let sets = Catalog::read(&catalog)?;
++    let schedule = sets.sample(plan.schedule_seed, plan.max_deals);
++    let models = plan
++        .models
++        .iter()
++        .map(|p| load(p))
++        .collect::<Result<Vec<_>>>()?;
++    let opponent = match plan.mode {
++        Mode::Search => Opponent::Control(Box::new(crate::Control::load(&control)?)),
++        Mode::Policy => {
++            profile.player.mode = Mode::Policy;
++            profile.seconds = 180;
++            Opponent::Child(load(&control)?, Box::new(profile.player.clone()))
++        }
++        _ => return Err("expected search or policy on both sides".into()),
++    };
++    profile.player.validate()?;
++    fs::create_dir(out).map_err(io)?;
++    let root = Path::new(out);
++    let model_hashes = plan
++        .models
++        .iter()
++        .map(|p| {
++            Ok(json!({"actor":manifest(&p.join("assets"))?,
++                  "values":panel::value_hashes(&p.join("outcome-v1"))?}))
++        })
++        .collect::<Result<Vec<Value>>>()?;
++    save(
++        &root.join("protocol.json"),
++        &json!({
++            "plan":read::<Value>(config)?, "catalog":digest(&catalog)?, "control_opponent":control,
++            "opponent":crate::control::identity(&control)?, "models":model_hashes,
++            "both_seats":profile.player, "temperature":0.5, "selection":"sampled",
++            "seconds":profile.seconds, "binary":digest(&std::env::current_exe().map_err(io)?)?,
++            "source":include_str!("sources.sha256"), "started_unix":now()?,
++            "analysis":"all admitted deals, draws and unfinished 0.5, 5000 deal bootstraps seed 42"
++        }),
++    )?;
++    save(&root.join("scheduled.json"), &json!(schedule))?;
++    let mut log = BufWriter::new(File::create(root.join("games.jsonl")).map_err(io)?);
++    let mut rows = (0..arms)
++        .map(|_| Vec::<panel::GameRow>::new())
++        .collect::<Vec<_>>();
++    let mut next = 0;
++    let mut done = 0;
++    let start = Instant::now();
++    crate::memory::trim();
++    pool::leased(
++        plan.workers,
++        profile.seconds,
++        &root.join("working"),
++        #[cfg(feature = "fleet")]
++        false,
++        || {
++            Ok(lease(
++                &mut next,
++                schedule.len() * arms,
++                arms,
++                now()? >= plan.last_new_deal_unix,
++            ))
++        },
++        |job| {
++            let (arm, i) = assignment(job, arms);
++            let game = panel::game(
++                &models[arm],
++                Some(&opponent),
++                &sets,
++                &schedule[i],
++                &profile.player,
++            )?;
++            serde_json::to_vec(&game).map_err(|e| e.to_string())
++        },
++        |job, data| {
++            let (arm, i) = assignment(job, arms);
++            let game: panel::GameRow = match data {
++                Ok(b) => serde_json::from_slice(&b).map_err(|e| e.to_string())?,
++                Err(e) => panel::GameRow {
++                    index: i,
++                    outcome: "unfinished".into(),
++                    reason: Some(e),
++                    ..Default::default()
++                },
++            };
++            if game.index != i {
++                return Err("paired receipt index".into());
++            }
++            serde_json::to_writer(&mut log, &(arm, &game)).map_err(|e| e.to_string())?;
++            writeln!(log).map_err(io)?;
++            rows[arm].push(game);
++            done += 1;
++            if done % 100 == 0 {
++                log.flush().map_err(io)?;
++                println!(
++                    "paired games {done} elapsed {:.1}s",
++                    start.elapsed().as_secs_f64()
++                );
++            }
++            Ok(())
++        },
++    )?;
++    log.flush().map_err(io)?;
++    let elapsed = start.elapsed().as_secs_f64();
++    if next == 0 || next != done || !next.is_multiple_of(arms * 4) {
++        return Err("partial deal or no paired games".into());
++    }
++    let accepted = &schedule[..next / arms];
++    save(&root.join("schedule.json"), &json!(accepted))?;
++    let mut scores = vec![];
++    for (arm, games) in rows.iter_mut().enumerate() {
++        games.sort_unstable_by_key(|g| g.index);
++        if games.len() != accepted.len() || games.iter().enumerate().any(|(i, g)| g.index != i) {
++            return Err("unmatched deal".into());
++        }
++        let result = crate::report::summarize(games, accepted, elapsed)?;
++        save(&root.join(format!("arm-{arm}.json")), &result)?;
++        scores.push(result["score_and_95pct"].clone());
++    }
++    save(
++        &root.join("complete.json"),
++        &json!({
++            "deals":accepted.len()/4,"games":done,"arms":arms,"seconds":elapsed,
++            "closed_unix": now()?, "scores":scores,
++            "schedule":digest(&root.join("schedule.json"))?,"games_sha256":digest(&root.join("games.jsonl"))?
++        }),
++    )?;
++    println!("paired panel complete, {done} games across {arms} arms in {elapsed:.1}s");
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn expiry_does_not_split_a_deal_or_drop_a_player() {
++        for arms in 1..=4 {
++            for deadline in 1..=32 {
++                let mut next = 0;
++                let mut seen = vec![vec![]; arms];
++                loop {
++                    let expired = next >= deadline;
++                    let Lease::Game(j) = lease(&mut next, 64 * arms, arms, expired) else {
++                        break;
++                    };
++                    let (arm, i) = assignment(j, arms);
++                    seen[arm].push(i);
++                }
++                let n = deadline.div_ceil(4 * arms) * 4;
++                for v in seen {
++                    assert_eq!(v, (0..n).collect::<Vec<_>>());
++                }
++            }
++        }
++    }
++}
+diff --git a/native/belief-search/src/value.rs b/native/belief-search/src/value.rs
+index 62339d3..5e5aa5c 100644
+--- a/native/belief-search/src/value.rs
++++ b/native/belief-search/src/value.rs
+@@ -76,20 +76,11 @@ pub struct ValueNet {
+ }
+ impl ValueNet {
+     pub fn load(path: &Path) -> Result<Self> {
+-        let model: Self = read(path)?;
+-        if model.version != VERSION
+-            || model.scale.len() != WIDTH
+-            || model.params.weights.len() != 2 * model.kind.dims()
+-            || !model.temperature.is_finite()
+-            || model.temperature <= 0.
+-        {
+-            return Err("wrong evaluator schema".into());
+-        }
+-        Ok(model)
++        Self::from_checkpoint(read(path)?)
+     }
+-    fn hidden(&self, x: &Pair, root: usize, scaled: bool) -> Row {
++    fn hidden<const D: usize>(&self, x: &[[f32; D]; 2], root: usize, scaled: bool) -> Row {
+         let mut h = self.params.bias;
+-        let n = self.kind.dims();
++        let n = self.stride().min(D);
+         for k in 0..2 {
+             let keep = if self.kind == Kind::Visible && k == 1 {
+                 HAND
+@@ -98,7 +89,7 @@ impl ValueNet {
+             };
+             for (j, (&v, w)) in x[root ^ k][..keep]
+                 .iter()
+-                .zip(&self.params.weights[k * n..])
++                .zip(&self.params.weights[k * self.stride()..])
+                 .enumerate()
+             {
+                 if v != 0. {
+@@ -119,7 +110,7 @@ impl ValueNet {
+         }
+         h.map(|z| z.max(0.))
+     }
+-    fn forward(&self, x: &Pair, root: usize, scaled: bool) -> (f32, Row) {
++    fn forward<const D: usize>(&self, x: &[[f32; D]; 2], root: usize, scaled: bool) -> (f32, Row) {
+         let h = self.hidden(x, root, scaled);
+         let y = self.params.intercept
+             + h.into_iter()
+@@ -128,7 +119,7 @@ impl ValueNet {
+                 .sum::<f32>();
+         (y, h)
+     }
+-    fn logit(&self, x: &Pair, root: usize, scaled: bool) -> f32 {
++    fn logit<const D: usize>(&self, x: &[[f32; D]; 2], root: usize, scaled: bool) -> f32 {
+         let y = self.forward(x, root, scaled).0;
+         // Do not swap a private view to see the hidden cards in the visible model.
+         if self.kind == Kind::Visible {
+@@ -140,7 +131,7 @@ impl ValueNet {
+     /// Branch-major leaf batch. Project both perspectives together for
+     /// symmetric models. A visible estimate never projects the other hand.
+     pub fn batch(&self, pairs: &[Pair], hero: Player) -> Result<Vec<f64>> {
+-        let n = self.kind.dims();
++        let n = self.stride().min(WIDTH);
+         let sides = if self.kind == Kind::Visible { 1 } else { 2 };
+         let mut hidden = vec![self.params.bias; sides * pairs.len()];
+         for seat in 0..2 {
+@@ -150,7 +141,7 @@ impl ValueNet {
+                 n
+             };
+             for j in 0..keep {
+-                let row = &self.params.weights[seat * n + j];
++                let row = &self.params.weights[seat * self.stride() + j];
+                 for (i, x) in pairs.iter().enumerate() {
+                     for k in 0..sides {
+                         let v = x[hero.index() ^ seat ^ k][j];
+@@ -657,6 +648,9 @@ pub(crate) fn update(
+ ) -> Result<Value> {
+     let mut net = ValueNet::load(&parent.join("sampled.json"))?;
+     let deployed = ValueNet::load(&active.join("sampled.json"))?;
++    if net.is_unified() || deployed.is_unified() {
++        return Err("the legacy leaf optimizer cannot update a unified checkpoint".into());
++    }
+     if net.kind != Kind::Sampled || net.scale != deployed.scale {
+         return Err("evaluator feature scale changed".into());
+     }
+@@ -737,3 +731,188 @@ pub(crate) fn update(
+         "rows":split.each_ref().map(Vec::len),"temperature":net.temperature,"steps":adam.step}),
+     )
+ }
++
++// Appended to the pinned value module by native_value.py. The wire kind is
++// distinct from the planner's role, which remains "sampled" in Control.
++const UNIFIED_VERSION: u32 = 2;
++const UNIFIED_WIDTH: usize = WIDTH + 8;
++const TOLERANCE: f32 = 1e-6;
++type VisibleInput = [[f32; UNIFIED_WIDTH]; 2];
++
++#[derive(Deserialize)]
++struct Checkpoint {
++    kind: String,
++    version: u32,
++    scale: Vec<f32>,
++    params: Parameters,
++    temperature: f32,
++}
++
++impl ValueNet {
++    fn from_checkpoint(file: Checkpoint) -> Result<Self> {
++        let kind = match (file.version, file.kind.as_str()) {
++            (VERSION, "board") => Kind::Board,
++            (VERSION, "visible") => Kind::Visible,
++            (VERSION, "sampled") | (UNIFIED_VERSION, "shared") => Kind::Sampled,
++            _ => return Err("wrong evaluator schema".into()),
++        };
++        let net = Self {
++            kind,
++            version: file.version,
++            scale: file.scale,
++            params: file.params,
++            temperature: file.temperature,
++        };
++        let width = if net.is_unified() {
++            UNIFIED_WIDTH
++        } else {
++            WIDTH
++        };
++        let p = &net.params;
++        if net.scale.len() != width
++            || p.weights.len() != 2 * net.stride()
++            || !net.temperature.is_finite()
++            || net.temperature <= 0.
++            || net.scale.iter().any(|s| !s.is_finite() || *s <= 0.)
++            || net.scale[WIDTH..].iter().any(|s| *s != 1.)
++            || !p.intercept.is_finite()
++            || p.weights
++                .iter()
++                .flatten()
++                .chain(&p.bias)
++                .chain(&p.out)
++                .any(|x| !x.is_finite())
++        {
++            return Err("invalid evaluator dimensions, temperature or parameters".into());
++        }
++        Ok(net)
++    }
++
++    pub(crate) fn is_unified(&self) -> bool {
++        self.version == UNIFIED_VERSION
++    }
++
++    fn stride(&self) -> usize {
++        if self.is_unified() {
++            UNIFIED_WIDTH
++        } else {
++            self.kind.dims()
++        }
++    }
++
++    /// Raw hero-first rows, both constructed from the acting seat's evidence.
++    /// The reverse pass exchanges these rows without another observation.
++    pub(crate) fn signed_visible(&self, x: &VisibleInput) -> Result<f32> {
++        if !self.is_unified() || !x.iter().flatten().all(|v| v.is_finite()) {
++            return Err("invalid unified value input".into());
++        }
++        let z = self.logit(x, 0, false) / self.temperature;
++        if !z.is_finite() {
++            return Err("nonfinite unified value".into());
++        }
++        Ok(2. * sigmoid(z) - 1.)
++    }
++
++    fn inherits_search(&self, parent: &Self) -> bool {
++        self.is_unified()
++            && !parent.is_unified()
++            && parent.kind == Kind::Sampled
++            && self.temperature == parent.temperature
++            && self.scale[..WIDTH] == parent.scale[..]
++            && self.params.bias == parent.params.bias
++            && self.params.out == parent.params.out
++            && self.params.intercept == parent.params.intercept
++            && (0..2).all(|i| {
++                let start = i * UNIFIED_WIDTH;
++                self.params.weights[start..start + WIDTH]
++                    == parent.params.weights[i * WIDTH..(i + 1) * WIDTH]
++            })
++    }
++}
++
++fn fixture<const N: usize>(path: &Path) -> Result<Vec<[f32; N]>> {
++    let raw = fs::read(path).map_err(io)?;
++    if raw.is_empty() || !raw.len().is_multiple_of(N * 4) {
++        return Err(format!("invalid fixture size {}", path.display()));
++    }
++    let mut rows = Vec::with_capacity(raw.len() / (N * 4));
++    for bytes in raw.chunks_exact(N * 4) {
++        let mut row = [0.; N];
++        for (v, chunk) in row.iter_mut().zip(bytes.as_chunks::<4>().0) {
++            *v = f32::from_le_bytes(*chunk);
++            if !v.is_finite() {
++                return Err("nonfinite unified fixture".into());
++            }
++        }
++        rows.push(row);
++    }
++    Ok(rows)
++}
++
++/// Headerless little-endian f32. Visible records have two 192-float rows and
++/// the pilot's probability for the first seat. Leaf records have two raw
++/// 184-float rows, independently evaluated for both seats by the parent.
++pub(crate) fn verify_unified(
++    release: &Path,
++    reference: &Path,
++    visible: &Path,
++    leaves: &Path,
++) -> Result<Value> {
++    let net = ValueNet::load(&release.join("outcome-v1/sampled.json"))?;
++    let old = ValueNet::load(&reference.join("outcome-v1/sampled.json"))?;
++    if !net.inherits_search(&old) {
++        return Err("shared evaluator did not preserve the sampled evaluator".into());
++    }
++    let rows = fixture::<{ 2 * UNIFIED_WIDTH + 1 }>(visible)?;
++    let mut visible_error = 0f32;
++    let mut signed_error = 0f32;
++    let mut complement_error = 0f32;
++    for row in &rows {
++        let expected = row[2 * UNIFIED_WIDTH];
++        if !(0.0..=1.).contains(&expected) {
++            return Err("bad reference probability".into());
++        }
++        let mut pair = [[0.; UNIFIED_WIDTH]; 2];
++        pair.as_flattened_mut()
++            .copy_from_slice(&row[..2 * UNIFIED_WIDTH]);
++        let signed = net.signed_visible(&pair)?;
++        visible_error = visible_error.max(((signed + 1.) * 0.5 - expected).abs());
++        signed_error = signed_error.max((signed - (2. * expected - 1.)).abs());
++        pair.swap(0, 1);
++        complement_error = complement_error.max((signed + net.signed_visible(&pair)?).abs());
++    }
++    if visible_error.max(signed_error).max(complement_error) > TOLERANCE {
++        return Err(format!(
++            "visible error {visible_error}, signed {signed_error}, complement {complement_error}"
++        ));
++    }
++    let full = fixture::<{ 2 * WIDTH }>(leaves)?;
++    for chunk in full.chunks(64) {
++        let pairs: Vec<Pair> = chunk
++            .iter()
++            .map(|row| {
++                let mut pair = [[0.; WIDTH]; 2];
++                pair.as_flattened_mut().copy_from_slice(row);
++                pair
++            })
++            .collect();
++        for hero in [Player::P0, Player::P1] {
++            let batch = net.batch(&pairs, hero)?;
++            let baseline = old.batch(&pairs, hero)?;
++            if batch.len() != pairs.len() || batch != baseline {
++                return Err("unified leaf batch diverged".into());
++            }
++            for (pair, p) in pairs.iter().zip(batch) {
++                if p != net.score(pair, hero)? || p != old.score(pair, hero)? {
++                    return Err("unified leaf scalar diverged".into());
++                }
++            }
++        }
++    }
++    Ok(json!({
++        "passed": true, "visible_rows": rows.len(), "leaf_rows": full.len(),
++        "max_visible_error": visible_error, "max_signed_error": signed_error,
++        "max_complement_error": complement_error, "exact_leaf_parity": true,
++        "inherited_search_parameters": true, "both_seats": true, "tolerance": TOLERANCE
++    }))
++}
