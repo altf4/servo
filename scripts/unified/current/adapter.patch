@@ -1,0 +1,52 @@
+--- a/native/belief-search/engine_hypothesis.rs
++++ b/native/belief-search/engine_hypothesis.rs
+@@ -44,6 +44,13 @@
+ // engine. Never clone a PlayerState first and then clear its library.
+ fn player(p: &PlayerState) -> PlayerState {
+     PlayerState {
++        citys_blessing: p.citys_blessing,
++        hexproof_colors_until_end_turn: p.hexproof_colors_until_end_turn,
++        ignore_opposing_player_and_creature_hexproof: p.ignore_opposing_player_and_creature_hexproof,
++        approach_casts: p.approach_casts,
++        surveilled_this_turn: p.surveilled_this_turn,
++        cards_entered_graveyard_this_turn: p.cards_entered_graveyard_this_turn,
++        lost_life_last_turn: p.lost_life_last_turn,
+         turns_started: p.turns_started.clone(),
+         has_begun_extra_turn_this_game: p.has_begun_extra_turn_this_game.clone(),
+         enduring_story: p.enduring_story.clone(),
+@@ -135,6 +142,8 @@
+         flashback: false,
+         cast_marker: None,
+         entered_from_cast_spell: false,
++        entered_kicked: false,
++        exerted_this_turn: false,
+         damage: 0,
+         damaged_this_turn: false,
+         dealt_damage_this_turn: false,
+@@ -358,6 +367,7 @@
+             || s.nightmare_cull.is_some()
+             || s.transform_choices.is_some()
+             || s.attack_enlist.is_some()
++            || s.attack_exert.is_some()
+             || s.ending_turn
+         {
+             return Err("unsupported pending rule state".into());
+@@ -510,7 +520,18 @@
+             None => zone_replacements::ZoneState::default(),
+             Some(z) => z.for_search()?,
+         }));
++        // Reconstruct from history when a combat entry could refer to a
++        // retired or newly private object in a proposed world.
++        if s.combat_graveyard_entries.as_ref().is_some_and(|rows| {
++            rows.iter().any(|r| !board.contains(&r.card))
++        }) {
++            return Err("retired combat graveyard reference".into());
++        }
+         let public = State {
++            attack_exert: None,
++            untap_skips: s.untap_skips.clone(),
++            adapt_counter_overrides: s.adapt_counter_overrides.clone(),
++            combat_graveyard_entries: s.combat_graveyard_entries.clone(),
+             search_shuffles: s.search_shuffles,
+             search_outside_configured: false,
+             // A sampled game has no access to either historical chance stream.

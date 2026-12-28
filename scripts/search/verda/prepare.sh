@@ -3,7 +3,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here/../../.."
-out="${OUT:-$PWD/../outputs/verda-control-unified-c-100k-20261228}"
+out="${OUT:-$PWD/../outputs/verda-control-unified-c-100k-20261228-s271}"
 release=$(realpath -e "${CONTROL:-../replays/numpy/base-models/control}")
 mkdir -p "$out"
 out=$(realpath "$out")
@@ -18,10 +18,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 export TMPDIR="$work" CARGO_TARGET_DIR="$work/target" XDG_CACHE_HOME="$work/cache"
 (cd "$release" && sha256sum --check --quiet SHA256SUMS)
-name=$(cd "$here" && python3 -B -c 'import report, sys
+profile=$(cd "$here" && python3 -B -c 'import report, sys
 from pathlib import Path
-print(report.packaged_release(Path(sys.argv[1])))' "$release")
-if [[ $name == belief-search-unified-c-100k-2026-12-28 ||
+name = report.packaged_release(Path(sys.argv[1]))
+print(name, "graph" if name in report.UNIFIED_C_ENGINES else "legacy")' "$release")
+read -r name model <<< "$profile"
+if [[ $model == graph ||
       $name == belief-search-unified-2026-12-25 ||
       $name == belief-search-shared-2026-12-25 ]]; then
     # These releases need their own installed reader and frozen rules.
@@ -56,7 +58,7 @@ install -m 644 "$here"/{run,report}.py "$bundle"
     cd "$release"
     install -m 644 control.json evaluation-protocol.json family-decks.json "$bundle/control"
     install -m 644 assets/{bank,encoder,manifest,semantics,tables}.json assets/weights.f32 "$bundle/control/assets"
-    if [[ $name == belief-search-unified-c-100k-2026-12-28 ]]; then
+    if [[ $model == graph ]]; then
         install -m 644 assets/graph.json "$bundle/control/assets"
     elif [[ -f assets/leaf-identity.f32 ]]; then
         install -m 644 assets/leaf-identity.f32 "$bundle/control/assets"

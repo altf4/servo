@@ -19,11 +19,11 @@ else:
 
 
 class UnifiedControlTest(unittest.TestCase):
-    def test_frozen_receipt_pins_both_seats_and_engine(self):
+    def mirror_protocol(self, path, release):
         root = Path(__file__).resolve().parents[3]
-        data = (root / "docs/benchmarks/unified-c-2026-12-28/evaluation-protocol.json").read_bytes()
+        data = (root / path / "evaluation-protocol.json").read_bytes()
         p = json.loads(data)
-        self.assertEqual(p["release"], report.UNIFIED_C)
+        self.assertEqual(p["release"], release)
         p["config"].update(control_opponent="control", schedule_seed=report.SEED, deals=report.DEALS)
         p["opponent_selection"] = "search"
         p["opponent"] = dict(
@@ -31,6 +31,30 @@ class UnifiedControlTest(unittest.TestCase):
             values=deepcopy(p["values"]), release=p["release"],
             evaluation_protocol_sha256=hashlib.sha256(data).hexdigest(),
         )
+        return p
+
+    def test_frozen_receipt_pins_both_seats_and_engine(self):
+        p = self.mirror_protocol("docs/benchmarks/unified-c-2026-12-28", report.UNIFIED_C)
+        self.check_frozen(p)
+
+    def test_schema_271_keeps_the_player_and_separates_the_runtime(self):
+        p = self.mirror_protocol("scripts/unified/current", report.UNIFIED_C_271)
+        old = self.mirror_protocol("docs/benchmarks/unified-c-2026-12-28", report.UNIFIED_C)
+        self.check_frozen(p)
+        for key in ("config", "player", "values", "training_checkpoint"):
+            self.assertEqual(p[key], old[key])
+        self.assertEqual(p["original_evaluation"]["protocol_sha256"],
+                         old["opponent"]["evaluation_protocol_sha256"])
+        for panel, other in ((p, old), (old, p)):
+            with patch.dict(panel, schema=other["schema"], rules=other["rules"]):
+                with self.assertRaisesRegex(ValueError, "rules, schema"):
+                    report.verify_protocol(panel, report.DEALS)
+            with patch.dict(panel["opponent"],
+                            evaluation_protocol_sha256=other["opponent"]["evaluation_protocol_sha256"]):
+                with self.assertRaisesRegex(ValueError, "opponent release"):
+                    report.verify_protocol(panel, report.DEALS)
+
+    def check_frozen(self, p):
         report.verify_protocol(p, report.DEALS)
         for field, wrong in (("schema", 227), ("rules", "0" * 40)):
             with self.subTest(field=field), patch.dict(p, {field: wrong}):
@@ -45,6 +69,11 @@ class UnifiedControlTest(unittest.TestCase):
                     report.verify_protocol(p, report.DEALS)
 
     def test_packer_requires_the_graph_bound_to_the_receipt(self):
+        for release in (report.UNIFIED_C, report.UNIFIED_C_271):
+            with self.subTest(release=release):
+                self.check_graph(release)
+
+    def check_graph(self, release):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / "assets").mkdir()
@@ -54,14 +83,14 @@ class UnifiedControlTest(unittest.TestCase):
             receipt = json.dumps({"player": {"files": files}}).encode()
             (root / "evaluation-protocol.json").write_bytes(receipt)
             (root / "family-decks.json").write_bytes(b"[]")
-            pins = {report.UNIFIED_C: (hashlib.sha256(receipt).hexdigest(), "")}
+            pins = {release: (hashlib.sha256(receipt).hexdigest(), "")}
             with patch.object(report, "RELEASES", pins), patch.object(
                 report, "CATALOG", hashlib.sha256(b"[]").hexdigest()
             ):
                 with self.assertRaisesRegex(ValueError, "missing or changed unified C graph"):
                     report.packaged_release(root)
                 graph.write_bytes(raw)
-                self.assertEqual(report.packaged_release(root), report.UNIFIED_C)
+                self.assertEqual(report.packaged_release(root), release)
                 graph.write_bytes(b"{}")
                 with self.assertRaisesRegex(ValueError, "missing or changed unified C graph"):
                     report.packaged_release(root)

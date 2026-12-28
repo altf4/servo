@@ -15,6 +15,14 @@ OLD_SHA = '320fab65726e94082aa0325061d492a4bbcfd23699b405ecc263614c96c34dc6'
 PROTOCOL = '301a601f0625130fad4478d1eebe86232092b8964062b9de018739d2425e8b47'
 CHECKPOINT = 'd23161ae2ae3baedb1659fed54069eca8f71df541cced6a6cdbdad41405090be'
 
+CURRENT = TARGET + '-s271'
+CURRENT_PROTOCOL = 'e56945a605b6c64c456f4bc8a3131d1fe66b12322b08a83c6705890897b8b7e6'
+CURRENT_RULES = '633fba0b17e201a2cb7b6017e798de0bb4dbea29'
+PARENTS = {
+    TARGET: (PREVIOUS, OLD_SHA, PROTOCOL),
+    CURRENT: (TARGET, 'e93cdbcac53668dae29000eed9edf44b429af7370f1978f865965354796e72a3', CURRENT_PROTOCOL),
+}
+
 def check(ok, msg):
     if not ok:
         raise ValueError(msg)
@@ -43,7 +51,7 @@ def run(root,*args,reject=False):
     return p.stdout.strip()
 
 def replay(root,previous):
-    """Put C in the control slot. The saved deals reverse the reporting seat only."""
+    """Replay four starts from the matching runtime and check both seats."""
     v=root/'verify'
     raw=run(root,'verify-control-pair',previous,root,v/'incumbent-seats.json')
     got=[json.loads(x) for x in raw.splitlines()]
@@ -53,27 +61,40 @@ def replay(root,previous):
     check(len(got)==4 and min(sum(g[k] for g in got) for k in ['changed','opponent_changes'])>0,'inactive opponent')
     print('Reproduced the four archived games with C in the Control slot.',flush=True)
 
-def verify(root,reg,digest):
-    previous=reg/PREVIOUS
-    check(sha(previous/'base-model.json')==OLD_SHA and sha(root/'base-model.json')==digest,'manifest changed')
+def verify(root,reg,digest,target=TARGET):
+    parent, parent_sha, protocol = PARENTS[target]
+    previous=reg/parent
+    check(sha(previous/'base-model.json')==parent_sha and sha(root/'base-model.json')==digest,'manifest changed')
     meta=read(root/'base-model.json')
-    check(meta['release']==TARGET and meta['previous_release']==PREVIOUS and meta['round']==125,'wrong release')
+    check(meta['release']==target and meta['previous_release']==parent and meta['previous_base_sha256']==parent_sha and meta['round']==125,'wrong release')
     files=inventory(root)
     for k in ['base-model.json','SHA256SUMS']:
         del files[k]
-    check(files==meta['files'] and files['evaluation-protocol.json']==PROTOCOL
+    check(files==meta['files'] and files['evaluation-protocol.json']==protocol
           and files['training/state.pt']==CHECKPOINT and read(root/'training/complete.json')['checkpoint']==CHECKPOINT,
           'incomplete or changed payload')
     check_sums(root)
     check_sums(root,'INFERENCE.sha256')
     check_sums(previous)
-    for name,path in [(TARGET,root),(PREVIOUS,previous)]:
-        check(run(root,'verify-control',path)==name,'wrong native opponent '+name)
-    check(run(previous,'verify-control',previous)==PREVIOUS,'rollback unavailable')
+    check(run(root,'verify-control',root)==target,'wrong native opponent')
+    check(run(previous,'verify-control',previous)==parent,'rollback unavailable')
+    if target == CURRENT:
+        check(meta['schema']==271 and meta['rustmage_revision']==CURRENT_RULES, 'wrong deployment schema')
+        # The graph and frozen training state must be identical across runtimes.
+        for name, digest in read(previous/'base-model.json')['files'].items():
+            if name.startswith(('assets/', 'training/', 'outcome-v1/')) or name in ('control.json', 'family-decks.json'):
+                check(files[name]==digest,'changed model input '+name)
+        run(root,'verify-control',previous,reject=True)
+        run(previous,'verify-control',root,reject=True)
+    else:
+        check(run(root,'verify-control',previous)==parent,'wrong prior player')
     print('Verified',root.name,digest,flush=True)
 
 def header(name):
-    if name==TARGET:
+    if name==CURRENT:
+        label='unified C round 125 player on schema 271'
+        prev=TARGET
+    elif name==TARGET:
         label='unified C round 125 player'
         prev=PREVIOUS
     else:
@@ -91,8 +112,9 @@ def check_active(reg,name):
     check(run(alias,'verify-control',alias)==name,'could not load active Control')
     check((reg/'README.md').read_text().split('\n\n',2)[1]==header(name),'registry index mismatch')
 
-def select(reg,scratch,rollback):
-    new,old=(PREVIOUS,TARGET) if rollback else (TARGET,PREVIOUS)
+def select(reg,scratch,rollback,target=TARGET):
+    parent = PARENTS[target][0]
+    new,old=(parent,target) if rollback else (target,parent)
     alias=reg/'control'
     if alias.is_symlink() and os.readlink(alias)==new:
         check_active(reg,new)
@@ -125,9 +147,10 @@ def select(reg,scratch,rollback):
         raise
     print('Selected',alias,'->',new,flush=True)
 
-def main(reg,digest,action):
+def main(reg,digest,action,target=TARGET):
+    parent=PARENTS[target][0]
     reg=reg.resolve(strict=True)
-    root=reg/TARGET
+    root=reg/target
     lock=os.open(reg,os.O_DIRECTORY|os.O_RDONLY)
     try:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -135,20 +158,20 @@ def main(reg,digest,action):
             scratch=Path(tmp)
             if action=='install':
                 # The archive is sent over SSH by the already verified local registry.
-                check_active(reg,PREVIOUS)
+                check_active(reg,parent)
                 check(not root.exists() and not root.is_symlink(),'target already exists')
-                stage=scratch/TARGET
+                stage=scratch/target
                 stage.mkdir()
                 subprocess.run(['tar','--no-same-owner','-xzf','-','-C',stage],check=True)
-                verify(stage,reg,digest)
-                replay(stage,reg/PREVIOUS)
+                verify(stage,reg,digest,target)
+                replay(stage,stage if target==CURRENT else reg/parent)
                 stage.rename(root)
-            verify(root,reg,digest)
+            verify(root,reg,digest,target)
             if action in ('select','rollback'):
-                select(reg,scratch,action=='rollback')
+                select(reg,scratch,action=='rollback',target)
             elif action=='active':
-                check_active(reg,TARGET)
-                print('Active Control',TARGET,flush=True)
+                check_active(reg,target)
+                print('Active Control',target,flush=True)
             elif action not in ('install','verify'):
                 raise ValueError(action)
         check(not scratch.exists(),'staging cleanup '+str(scratch))
@@ -162,4 +185,4 @@ def stop(sig,frame):
 if __name__=='__main__':
     for sig in [signal.SIGHUP,signal.SIGTERM]:
         signal.signal(sig,stop)
-    main(Path(sys.argv[1]),sys.argv[2],sys.argv[3])
+    main(Path(sys.argv[1]),sys.argv[2],sys.argv[3],*sys.argv[4:])

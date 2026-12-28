@@ -4,7 +4,7 @@
 
 The original three-arm imitation study below is frozen. The subsequent
 [100,000-game PPO run](rl/README.md) produced [Control, Unified C round 125](../../models/belief-search-unified-c-100k-20261228/README.md).
-See the [release instructions](release/README.md) for installation, verification and rollback.
+See the [schema 271 release](current/README.md) for installation, verification and rollback.
 
 The December 25 player fixes engine behavior, tensor layouts, card descriptors, the empirical training prior and the deck catalog. A, B and C each start from a fresh optimizer and random neural parameters. Only the existing 150,047 human captures contribute training or evaluation labels. The workflow ends after imitation and held-out evaluation.
 

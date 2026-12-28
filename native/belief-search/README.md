@@ -109,11 +109,11 @@ Verify the four files from `native/belief-search/configs` with
 ## Play against Control
 
 [Unified C, round 125](../../models/belief-search-unified-c-100k-20261228/README.md)
-is the current Control. Its policy, belief reader and value head share a graph
+runs on RustMage schema 271. Its policy, belief reader and value head share a graph
 encoder. Use the **installed `bin/belief-search`** from the resolved release.
 The development build above accepts the December 17 and 18 players. Unified C
-needs the [release build](../../scripts/unified/release/README.md) to load the
-shared graph and verify the [evaluation protocol](../../docs/benchmarks/unified-c-2026-12-28/evaluation-protocol.json).
+needs the [schema 271 build](../../scripts/unified/current/README.md) to load the
+shared graph and verify the [runtime protocol](../../scripts/unified/current/evaluation-protocol.json).
 Keep historical comparisons pinned to their original releases.
 
 For a new head-to-head, **set `control_opponent` to the release directory**. The runner resolves the alias before starting, checks the pinned evaluation receipt, assets, value files and profile, and records the resolved path, hashes, search settings and selection mode. `opponent_changes` counts moves the opponent changed in each game. `opponent` alone accepts policy-only assets. The two options are mutually exclusive. With both options absent the opponent samples from the candidate's policy.

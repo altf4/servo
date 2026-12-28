@@ -1,0 +1,99 @@
+{
+  "binary": "4c3c678ecb717339b71e329ae1de4074a444054e821c8c06f15488d705ed7327",
+  "engine": {
+    "draws_per_twin": 2,
+    "hidden_twins": 2,
+    "live_unchanged": true,
+    "replayed_openings": 8,
+    "stale": "rejected",
+    "wrong_hand": "rejected",
+    "wrong_inventory": "rejected",
+    "wrong_seat": "rejected"
+  },
+  "mirror": {
+    "changes": [
+      63,
+      53
+    ],
+    "future_draws": [
+      16621005490527481976,
+      13187744588813666890,
+      8576138671477234137,
+      9123281858124756840,
+      16601800564867536478,
+      15423845684340604456,
+      11737937485625023414,
+      11737937485625023414
+    ],
+    "games": 8,
+    "schedule": "93f62535cdbf9f4ed30692d7c1f19392ca166f62fac0fa7bcf9630edd3a7962c",
+    "seed": 2026122802,
+    "transcripts": [
+      11712583355879770513,
+      10313687896591954518,
+      7759739470266270116,
+      7308811963851796369,
+      12719531859911814507,
+      5717553766656722445,
+      3675008312048394973,
+      3675008312048394973
+    ]
+  },
+  "native_cases": {
+    "failed": [],
+    "passed": [
+      "known_top_without_slot",
+      "extrapolate_twice",
+      "north_wind_avatar",
+      "lethal",
+      "search_for_lethal",
+      "block",
+      "sweeper",
+      "manifest",
+      "disguise",
+      "duress_and_bluff",
+      "scry",
+      "repeated_mulligans",
+      "shuffle",
+      "watchdog",
+      "prepared_card_copy",
+      "copy_inventory",
+      "atomic_payment",
+      "hold_mana_for_response",
+      "leaf_perspectives_and_batch",
+      "reused_token_slots",
+      "retired_stack_source",
+      "retired_delayed_source",
+      "retired_linked_source",
+      "animated_enchantment",
+      "unfinished_outcomes",
+      "live_both_seats"
+    ]
+  },
+  "negative_checks": [
+    "assets/bank.json",
+    "assets/graph.json",
+    "assets/manifest.json",
+    "assets/weights.f32",
+    "control.json",
+    "evaluation-protocol.json",
+    "family-decks.json",
+    "missing_graph",
+    "outcome-v1/sampled.json"
+  ],
+  "probes": {
+    "fixture": "b0c7f60fa21f643c96d3bf3dd9dec8ba7e81b314c3f82a9832eb00d9bf6a6cbf",
+    "leaf": 64,
+    "matched_panel_runner": "25b215c231c5a531b9ca4a5fe8d52b3fc13bd1c905db737b4b8f9a21921b3927",
+    "nonconstant_values": true,
+    "outputs": "35acd35ae62f3be0ea7c34ec9d5b32414991b40c1269e02d59f1e7b5ff89965f",
+    "reader": 4,
+    "visible": 64
+  },
+  "rejected_cross_schema": true,
+  "release": "belief-search-unified-c-100k-2026-12-28-s271",
+  "reproduced_control_games": 4,
+  "rollback_verified": true,
+  "rules": "633fba0b17e201a2cb7b6017e798de0bb4dbea29",
+  "schema": 271
+}

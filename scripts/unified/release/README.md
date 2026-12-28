@@ -1,4 +1,6 @@
-# Promoting Unified C
+# Promoting Unified C on schema 259
+
+These are the original release instructions. Use the [schema 271 runner](../current/README.md) for new games.
 
 The [December 28 release](../../../models/belief-search-unified-c-100k-20261228/README.md) packages the same round 125 export that played the December 25 Control over 20,000 starts. It preserves the old entry at its original path. No retraining, recalibration or new benchmark selection is part of the switch.
 

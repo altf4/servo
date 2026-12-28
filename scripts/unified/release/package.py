@@ -50,10 +50,10 @@ def bundle(tmp):
     check_sums(MODEL,name+'.sha256')
     print('Verified inference archive',sha(tmp/name))
 
-def negatives(root,tmp):
+def negatives(root,tmp,model=MODEL,target=TARGET):
     probe=tmp/'negative'
     probe.mkdir()
-    subprocess.run(['tar','-xJf',MODEL/'native-models.tar.xz','-C',probe],check=True)
+    subprocess.run(['tar','-xJf',model/'native-models.tar.xz','-C',probe],check=True)
     errors={}
     for key in ('assets/graph.json','assets/weights.f32','assets/bank.json','assets/manifest.json',
                 'family-decks.json','control.json','outcome-v1/sampled.json','evaluation-protocol.json'):
@@ -71,11 +71,12 @@ def negatives(root,tmp):
     errors['missing_graph']=run(root,'verify-control',probe,reject=True)
     copy(root/'assets/graph.json',probe/'assets/graph.json')
     check_sums(probe,'INFERENCE.sha256')
-    check(run(root,'verify-control',probe)==TARGET,'bad portable release')
+    check(run(root,'verify-control',probe)==target,'bad portable release')
     return sorted(errors)
 
-def neural(root,tmp):
-    previous=read(PANEL/'verified.json')['final']
+def neural(root,tmp,previous=None):
+    if previous is None:
+        previous=read(PANEL/'verified.json')['final']
     rng=random.Random(42)
     fixture=tmp/'fixture.json'
     fixture.write_text(json.dumps(dict(values=[[rng.gauss(0,.4) for _ in range(384)] for _ in range(64)],
@@ -105,7 +106,7 @@ def archived(root):
     save(root/'verify/expected.json',want)
     replay(root,OLD)
 
-def mirror(root,tmp):
+def mirror(root,tmp,target=TARGET):
     cfg=read(root/'control.json')
     cfg.update(control_opponent=str(root),deals=2,schedule_seed=2026122802,workers=4)
     save(tmp/'config.json',cfg)
@@ -114,7 +115,7 @@ def mirror(root,tmp):
     proof=read(folder/'protocol.json')
     other=proof['opponent']
     check(proof['config']['player']==other['settings']==cfg['player'] and
-          other['release']==TARGET and other['player']==proof['player'] and other['values']==proof['values'],'asymmetric')
+          other['release']==target and other['player']==proof['player'] and other['values']==proof['values'],'asymmetric')
     rows=sorted((json.loads(l) for l in (folder/'games.jsonl').read_text().splitlines()),key=lambda g:g['index'])
     check([g['index'] for g in rows]==list(range(8)) and all(g['reason'] is None for g in rows),'mirror unfinished')
     changes=[sum(g['player']['changed'] for g in rows),sum(g['opponent_changes'] for g in rows)]
@@ -122,28 +123,29 @@ def mirror(root,tmp):
     return dict(seed=cfg['schedule_seed'],games=len(rows),changes=changes,schedule=sha(folder/'schedule.json'),
                 transcripts=[g['transcript'] for g in rows],future_draws=[g['future_draws'] for g in rows])
 
-def test_switch(root,tmp):
+def test_switch(root,tmp,target=TARGET,old=OLD,registry=REG):
     """Use a disposable registry for a real select, rollback and failed load."""
+    parent=old.name
     reg=tmp/'test-registry'
     reg.mkdir()
-    for name,path in [(PREVIOUS,OLD),(TARGET,root)]:
+    for name,path in [(parent,old),(target,root)]:
         for line in (path/'INFERENCE.sha256').read_text().splitlines():
             rel=line.split('  ',1)[1]
             copy(path/rel,reg/name/rel)
         for rel in ('bin/belief-search','bin/libpatchwork_replay_converter.so'):
             copy(path/rel,reg/name/rel)
-    copy(REG/'README.md',reg/'README.md')
+    copy(registry/'README.md',reg/'README.md')
     index=(reg/'README.md').read_bytes()
-    (reg/'control').symlink_to(PREVIOUS)
-    select(reg,tmp,False)
-    check_active(reg,TARGET)
-    select(reg,tmp,True)
-    check_active(reg,PREVIOUS)
-    (reg/TARGET/'assets/graph.json').unlink()
+    (reg/'control').symlink_to(parent)
+    select(reg,tmp,False,target)
+    check_active(reg,target)
+    select(reg,tmp,True,target)
+    check_active(reg,parent)
+    (reg/target/'assets/graph.json').unlink()
     try:
-        select(reg,tmp,False)
+        select(reg,tmp,False,target)
     except subprocess.CalledProcessError:
-        check_active(reg,PREVIOUS)
+        check_active(reg,parent)
     else:
         raise ValueError('broken release did not trigger rollback')
     check((reg/'README.md').read_bytes()==index,'rollback changed the original index')

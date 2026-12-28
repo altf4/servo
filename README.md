@@ -10,7 +10,7 @@ Servo is an experimental AI player for *Magic: The Gathering*.
 The same bot plays a wide range of Standard decks, from aggressive decks
 that try to win in a few turns to control decks built for a long game.
 
-Servo’s [current Control player](models/belief-search-unified-c-100k-20261228/README.md)
+Servo’s [current Control player](scripts/unified/current/README.md)
 learned from human games and then from self-play. It uses one neural network
 with three heads to propose moves, predict hidden cards and estimate its chance
 of winning. The heads share a game-state encoder, and each feeds it only
@@ -43,7 +43,7 @@ Online, XMage, and RustMage. The [Rust search player](native/belief-search/)
 uses RustMage for the simulations and games described here. The
 [unified learner](scripts/unified/rl/learner.py) trains all three heads.
 See the [paired evaluation](docs/benchmarks/unified-c-2026-12-28/) for the
-comparison against the previous Control.
+original comparison on schema 259. New games use RustMage schema 271.
 
 The [deterministic baseline](native/baseline/) plays both sides of a
 RustMage matchup using the cards each player can see. Its

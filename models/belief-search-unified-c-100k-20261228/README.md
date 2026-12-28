@@ -2,6 +2,10 @@
 
 `belief-search-unified-c-100k-2026-12-28` is the frozen player trained from scratch on the human imitation corpus, followed by value warmup and 100,000 PPO training games. Its policy, belief reader and value head share a graph encoder. The model has 7,072,757 trainable parameters. The December 25 unified value player remains available as `belief-search-unified-2026-12-25`.
 
+For new games use the [schema 271 release](../../scripts/unified/current/README.md)
+of this checkpoint. Its release ID ends in `-s271`. The results and hashes
+below identify the original schema 259 evaluation and its runner.
+
 ## Head-to-head against the December 25 player
 
 Unified C scored **52.705%** and the previous Control scored **47.295%**. The 95% interval for C was **52.18% to 53.25%** across 5,000 bootstrap resamples of whole deals. C won 10,475 games and lost 9,393. There were zero draws and 132 unfinished games in 20,000 starts. Each win scored one point, each loss zero and each unfinished game half a point. Giving C zero for every unfinished game yields 52.375%.
@@ -26,7 +30,7 @@ The deck-type splits are descriptive. See the [evaluation](../../docs/benchmarks
 [release protocol](../../docs/benchmarks/unified-c-2026-12-28/evaluation-protocol.json)
 and [runtime checks](../../docs/benchmarks/unified-c-2026-12-28/verified.json).
 
-## Using this release
+## Replaying the schema 259 release
 
 The weights, executable and training checkpoint live in the local model
 registry. The repository contains the source, evaluation and checksums.
@@ -40,7 +44,7 @@ for installation and rollback.
 | Portable `native-models.tar.xz` | `4846b935e9437fec8cce04cad749def04426849c6d3a612b270f4a06d7eb228d` |
 | Installed `training/state.pt` | `d23161ae2ae3baedb1659fed54069eca8f71df541cced6a6cdbdad41405090be` |
 
-[Resolve the registry alias once](../../native/belief-search/README.md#play-against-control)
+For historical runs, resolve the immutable schema 259 directory by name
 and record the release ID and `base-model.json` digest. For an opponent
 with search, set `control_opponent` to the resolved directory and use
 its installed runner. The `opponent` option alone runs a sampled policy.

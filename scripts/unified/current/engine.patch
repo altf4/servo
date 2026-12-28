@@ -1,0 +1,290 @@
+--- a/crates/engine/src/engine.rs
++++ b/crates/engine/src/engine.rs
+@@ -1,3 +1,9 @@
++// Additional import for the belief reader's current-zone samples. Keep
++// RustMage's history-validated SearchPosition API intact.
++#[path = "engine_hypothesis.rs"]
++mod hypothesis;
++pub use hypothesis::{BeliefPosition, Completion, SeatCompletion};
++
+ #[path = "engine_decision_kind.rs"]
+ pub mod decision_kind;
+ pub use decision_kind::DecisionKind;
+@@ -3442,6 +3448,8 @@
+ #[cfg_attr(feature = "test-support", rustmage_test_access::fixture)]
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ struct State {
++    search_shuffles: [u32; 2],
++    search_outside_configured: bool,
+     outside_game: Option<Box<OutsideGameState>>,
+     library_top: Option<Box<library_top::LibraryTopState>>,
+     cast_rollback: Option<Box<cast_rollback::CastRollback>>,
+@@ -5559,6 +5567,8 @@
+         let mut game = Self {
+             revision: 0,
+             state: State {
++                search_shuffles: [0; 2],
++                search_outside_configured: outside.is_some(),
+                 outside_game: outside.map(|value| {
+                     Box::new(OutsideGameState {
+                         companions: Default::default(),
+@@ -13062,6 +13072,7 @@
+         } else {
+             self.library_top_changed(p);
+         }
++        self.state.search_shuffles[p.index()] += 1;
+         if self.replay_frozen_mana_shuffle(p) {
+             return;
+         }
+--- a/crates/engine/src/protocol.rs
++++ b/crates/engine/src/protocol.rs
+@@ -115,6 +115,15 @@
+         }
+     }
+ 
++    pub fn search_position(&self, viewer: crate::Player, revision: u64)
++        -> Result<crate::engine::BeliefPosition, String>
++    {
++        self.game.search_position(viewer, revision)
++    }
++    pub fn search_shuffles(&self) -> [u32; 2] {
++        self.game.search_shuffles()
++    }
++
+     pub fn request(&mut self, request: Request) -> Response {
+         let (response, change) = self.prepare(request);
+         self.commit(change);
+--- a/crates/engine/src/engine_zone_replacements.rs
++++ b/crates/engine/src/engine_zone_replacements.rs
+@@ -229,6 +229,30 @@
+ 
+ type SpellResolutionReturns = BTreeMap<ObjectRef, SharedVec<SpellResolutionReturn>>;
+ 
++impl ZoneState {
++    pub(super) fn for_search(&self) -> Result<Self, String> {
++        if self.choice.is_some() || self.replay.is_some() {
++            return Err("replacement checkpoint in progress".into());
++        }
++        // The deferred trigger owns a spell view. Rebuild it from the
++        // proposed action history instead of copying it into a sample.
++        if self.spell_resolution_returns.is_some() {
++            return Err("pending spell resolution return".into());
++        }
++        Ok(Self {
++            spell_resolution_returns: None,
++            dream_exiles: self.dream_exiles.clone(),
++            choice: None,
++            replay: None,
++            reveals: self.reveals.clone(),
++            exile_on_exit: self.exile_on_exit.clone(),
++            graveyard_exile_spells: self.graveyard_exile_spells.clone(),
++            graveyard_bottom_spells: self.graveyard_bottom_spells.clone(),
++            plot_spells: self.plot_spells.clone(),
++        })
++    }
++}
++
+ /// A checkpoint fixture for conservative schema projection tests.
+ #[cfg_attr(feature = "test-support", rustmage_test_access::fixture)]
+ #[cfg(feature = "test-support")]
+--- a/crates/engine/src/engine_linked_choices.rs
++++ b/crates/engine/src/engine_linked_choices.rs
+@@ -376,6 +376,47 @@
+ 
+ #[cfg_attr(feature = "test-support", rustmage_test_access::fixture)]
+ impl ChoiceState {
++    pub(super) fn for_search(&self) -> Result<Self, String> {
++        if self.hand.is_some()
++            || self.hand_library_search.is_some()
++            || self.zone_search.is_some()
++            || self.library_cast.is_some()
++            || self.deployment.is_some()
++            || self.piles.is_some()
++            || self.keep_types.is_some()
++            || self.sacrifice.is_some()
++            || self.legendary_search.is_some()
++            || !self.hidden.is_empty()
++            || !self.secret_creature_types.is_empty()
++        {
++            return Err("private search, hidden exile or secret choice".into());
++        }
++        Ok(Self {
++            links: self.links.clone(),
++            ability_exile_links: self.ability_exile_links.clone(),
++            ordinary_graveyard_plays: self.ordinary_graveyard_plays.clone(),
++            card_names: self.card_names.clone(),
++            entry_emblems: self.entry_emblems.clone(),
++            paid_exile_allowances: self.paid_exile_allowances.clone(),
++            collected_exiles: self.collected_exiles.clone(),
++            last_public_exile_marker: self.last_public_exile_marker,
++            evidence_links: self.evidence_links.clone(),
++            craft_links: self.craft_links.clone(),
++            free_cast_uses: self.free_cast_uses.clone(),
++            free_cast_approvals: self.free_cast_approvals.clone(),
++            exile_zero_uses: self.exile_zero_uses.clone(),
++            graveyard_paid_permissions: self.graveyard_paid_permissions.clone(),
++            linked_exile_mode: self.linked_exile_mode.clone(),
++            linked_exile_selected: self.linked_exile_selected,
++            delayed_steps: self.delayed_steps.clone(),
++            play_grants: self.play_grants.clone(),
++            play_approvals: self.play_approvals.clone(),
++            library_entry_counter: self.library_entry_counter.clone(),
++            null_cast_links: self.null_cast_links.clone(),
++            ..Self::default()
++        })
++    }
++
+     // Suspended interactions may own packets; the remaining bookkeeping owns only references.
+     #[cfg(feature = "test-support")]
+     pub(super) fn has_opaque_interaction(&self) -> bool {
+--- a/src/ffi.rs
++++ b/src/ffi.rs
+@@ -1,5 +1,8 @@
+ //! C ABI: caller owns each Session and returned string; never use one handle
+ //! concurrently or after free. All panics are caught before crossing the ABI.
++#[path = "ffi_search.rs"]
++mod search;
++
+ use crate::protocol::Session;
+ use std::ffi::{CStr, CString, c_char};
+ use std::panic::{AssertUnwindSafe, catch_unwind};
+--- a/crates/engine/src/engine_explore.rs
++++ b/crates/engine/src/engine_explore.rs
+@@ -76,7 +76,7 @@
+     pub sources: legality_work::Rows<CardId>,
+     pub known_top: [Option<ObjectRef>; 2],
+     pub last: Option<ExploreEventView>,
+-    last_reference_viewers: u8,
++    pub(super) last_reference_viewers: u8,
+     pub(super) sequence: u64,
+ }
+ #[cfg_attr(feature = "test-support", rustmage_test_access::fixture)]
+--- a/crates/engine/src/engine_library_top.rs
++++ b/crates/engine/src/engine_library_top.rs
+@@ -79,6 +79,24 @@
+ 
+ #[cfg_attr(feature = "test-support", rustmage_test_access::fixture)]
+ impl LibraryTopState {
++    pub(super) fn for_search(
++        &self, view: &Observation, filter: impl Fn(&[CardId]) -> Vec<CardId>,
++    ) -> Result<Self, String> {
++        if self.mana_offer.is_some() || self.operation.is_some() {
++            return Err("unresolved library interaction".into());
++        }
++        Ok(Self {
++            reveal: view.last_library_reveal.clone(),
++            reveal_reference_viewers: 1 << view.viewer.index(),
++            cast_uses: view.used_library_top_cast_permissions.clone().into(),
++            continuous_sources: filter(&self.continuous_sources).into(),
++            continuously_revealed: std::array::from_fn(|i| {
++                view.known_library_top[i].map(|k| k.object)
++                    .filter(|&o| Some(o) == self.continuously_revealed[i])
++            }),
++            ..Self::default()
++        })
++    }
+     pub(super) fn bytes(&self) -> usize {
+         std::mem::size_of::<Self>()
+             + std::mem::size_of_val(self.cast_uses.as_slice())
+--- a/tests/decision_fork_audit/layout.rs
++++ b/tests/decision_fork_audit/layout.rs
+@@ -23,6 +23,9 @@
+     State,
+     switch [rng, search_chance, cast_rollback, entry_batch, transform_choices, zone_rules],
+     replay [
++        // Servo's per-player shuffle counts and registration marker
++        // are reconstructed by the proposed deal and replayed actions.
++        search_shuffles, search_outside_configured,
+         outside_game, library_top, paradigm, linked_choices, combat_rules, combat_payment,
+         attack_enlist, attack_exert, ending_turn, turn_skips, untap_skips, player_control, turn_schedule, day_night,
+         dungeons, bound_sources, mana_lots, controls, temporary_controls, casting_prohibited,
+--- a/crates/engine/src/engine_search_game.rs
++++ b/crates/engine/src/engine_search_game.rs
+@@ -397,6 +397,18 @@
+ }
+ 
+ impl SearchReplay {
++    /// A one-use replay immediately consumed as a plain rollout. Check
++    /// every viewer frame and legal domain exactly as on a reusable replay.
++    /// Never retain or expose a SearchGame without its other journal.
++    pub fn sample_once(
++        position: &SearchPosition,
++        proposal: Hypothesis,
++        seed: u64,
++    ) -> Result<Game, ForkError> {
++        Ok(SearchGame::reconstruct_for(position, proposal, false)?
++            .start_simulation(position, seed)?
++            .into_game())
++    }
+     pub fn new(position: &SearchPosition, proposal: Hypothesis) -> Result<Self, ForkError> {
+         Ok(Self {
+             world: SearchGame::reconstruct(position, proposal)?,
+@@ -435,7 +447,7 @@
+             }
+         }
+         let mut next = self.world.clone();
+-        next.replay(position, opponent_actions, None, &Default::default())?;
++        next.replay(position, opponent_actions, None, &Default::default(), true)?;
+         self.world = next;
+         self.position = position.clone();
+         Ok(())
+@@ -736,6 +748,14 @@
+     }
+ 
+     fn reconstruct(position: &SearchPosition, proposal: Hypothesis) -> Result<Self, ForkError> {
++        Self::reconstruct_for(position, proposal, true)
++    }
++
++    fn reconstruct_for(
++        position: &SearchPosition,
++        proposal: Hypothesis,
++        record_other: bool,
++    ) -> Result<Self, ForkError> {
+         let Hypothesis {
+             decks,
+             outside,
+@@ -785,7 +805,13 @@
+         if reseeds.keys().any(|&frame| frame >= position.history.len()) {
+             return Err(ForkError::InvalidSeedFrame);
+         }
+-        world.replay(position, opponent_actions, inference_limit, &reseeds)?;
++        world.replay(
++            position,
++            opponent_actions,
++            inference_limit,
++            &reseeds,
++            record_other,
++        )?;
+         let chance =
+             SearchChance::evidence(&world.game).map_err(|_| ForkError::EvidenceUnavailable)?;
+         if chance.invalid
+@@ -826,6 +852,7 @@
+         opponent: Vec<Action>,
+         mut limit: Option<usize>,
+         reseeds: &std::collections::BTreeMap<usize, u64>,
++        record_other: bool,
+     ) -> Result<(), ForkError> {
+         struct Alternative {
+             frame: usize,
+@@ -910,13 +937,17 @@
+                             .checked_sub(1)
+                             .ok_or(ForkError::InferenceLimit { frame: i })?;
+                     }
+-                    let mut other = DecisionEvidence::for_fork(&self.game, viewer.other())?;
++                    let other = record_other
++                        .then(|| DecisionEvidence::for_fork(&self.game, viewer.other()))
++                        .transpose()?;
+                     match self.game.apply(actor, action.clone()) {
+                         Ok(()) => {
+-                            if actor != viewer {
+-                                other.action = Some(action);
++                            if let Some(mut other) = other {
++                                if actor != viewer {
++                                    other.action = Some(action);
++                                }
++                                self.evidence.histories[viewer.other().index()].push(Arc::new(other));
+                             }
+-                            self.evidence.histories[viewer.other().index()].push(Arc::new(other));
+                             self.evidence.histories[viewer.index()]
+                                 .push(position.history[i].clone());
+                             i += 1;

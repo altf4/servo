@@ -15,11 +15,21 @@ SEED = 202612180625
 SCHEDULE_SHA256 = "8857c43db3e80f5ba327be06c48ebef637bdbdde5817183ef76938ce8b1137b4"
 CATALOG = "e18ddcbc2ec63ff9f393b26ec3afdfee970ae8a2e1eee1b8a6a398edd3b828c4"
 UNIFIED_C = "belief-search-unified-c-100k-2026-12-28"
+UNIFIED_C_271 = "belief-search-unified-c-100k-2026-12-28-s271"
+UNIFIED_C_PROFILE = "1243eac554502e2d06a60a0da6e53f2dda2a09461627e9fb6651ee23c401ac5d"
+UNIFIED_C_ENGINES = {
+    UNIFIED_C_271: (271, "633fba0b17e201a2cb7b6017e798de0bb4dbea29"),
+    UNIFIED_C: (259, "ac30fb27408a64b763c8c50346ddeae5f075e4ea"),
+}
 # Raw evaluation digest and canonical digest of its settings, player and values.
 RELEASES = {
+    UNIFIED_C_271: (
+        "e56945a605b6c64c456f4bc8a3131d1fe66b12322b08a83c6705890897b8b7e6",
+        UNIFIED_C_PROFILE,
+    ),
     UNIFIED_C: (
         "301a601f0625130fad4478d1eebe86232092b8964062b9de018739d2425e8b47",
-        "1243eac554502e2d06a60a0da6e53f2dda2a09461627e9fb6651ee23c401ac5d",
+        UNIFIED_C_PROFILE,
     ),
     "belief-search-unified-2026-12-25": (
         "825ec246057c9c900c10dc593e05dafc66e50942679dd89c0aa79938728aaf42",
@@ -58,7 +68,7 @@ def packaged_release(root):
     check(release is not None, "unsupported Control evaluation protocol")
     check(hashlib.sha256((root / "family-decks.json").read_bytes()).hexdigest() == CATALOG,
           "unexpected benchmark catalog")
-    if release == UNIFIED_C:
+    if release in UNIFIED_C_ENGINES:
         # The v2 scalar matrices are placeholders. The actual reader and value
         # heads use the actor's graph and these learned view-specific weights.
         graph = root / "assets/graph.json"
@@ -81,8 +91,8 @@ def verify_protocol(p, deals):
     check(digest(profile) == expected, "player settings or model hashes differ from Control")
     check(p["opponent"] == dict(profile, release=release, evaluation_protocol_sha256=evaluation),
           "opponent release, settings or model hashes differ from Control")
-    if release == UNIFIED_C:
-        schema, rules = 259, "ac30fb27408a64b763c8c50346ddeae5f075e4ea"
+    if release in UNIFIED_C_ENGINES:
+        schema, rules = UNIFIED_C_ENGINES[release]
     else:
         schema, rules = 227, "91a7111f4d2557fb9a7f92c8d194b979c158ba67"
     check(p["catalog"] == CATALOG and p["schema"] == schema and p["rules"] == rules

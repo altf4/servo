@@ -1,0 +1,265 @@
+--- a/native/belief-search/src/policy.rs
++++ b/native/belief-search/src/policy.rs
+@@ -208,7 +208,10 @@
+     }
+     fn context(&self, r: &V) -> Result<V> {
+         if r["schema"] != crate::OBSERVATION_SCHEMA {
+-            return Err("unsupported_259_observation".into());
++            return Err(format!(
++                "unsupported_{}_observation",
++                crate::OBSERVATION_SCHEMA
++            ));
+         }
+         let mut c = self.zeros.clone();
+         let actor = &r["actor"];
+@@ -301,6 +304,16 @@
+                 | "sacrifice_number"
+                 | "entry_replacement_entrant"
+                 | "outside_source_play"
++                | "game_loss_replacement"
++                | "mana_production_replacement"
++                | "attack_exert"
++                | "revealed_library_life_choice"
++                | "spell_copy_order"
++                | "surveil_increase"
++                | "cast_creature_type_choice"
++                | "resolution_colors"
++                | "first_draw_reveal"
++                | "suspend_payment"
+                 | "resolution_basic_land_type"
+         ) {
+             projection["decision"] = json!("effect_choice");
+@@ -327,6 +340,11 @@
+                 && action["ability"] == last["ability"];
+             let mut e = json!({"staged.failed_source_retry":retry,"ability_unmapped":false});
+             let mut v = action.clone();
++            // RustMage omits a missing counter. The frozen adapter validates
++            // every field, including nulls, before recording the graveyard flag.
++            if v["kind"] == "AnnounceGraveyardWithLife" && v.get("entry_counter").is_none() {
++                v["entry_counter"] = V::Null;
++            }
+             rows.push(self.semantic(r, &mut v, &mut e)?);
+             let mut p = self.project(v, &mut e, actions.len())?;
+             if self.v.categories.contains(s(&p["creature_type"])) {
+@@ -681,6 +699,8 @@
+         | "AnnounceSelectedOutsidePermanent"
+         | "AnnounceSelectedOutsideSpell"
+         | "AnnounceBlitz"
++        | "AnnounceCounterLimitedZeroCast"
++        | "AnnounceSuspend"
+         | "AnnounceBlitzWithOrigin"
+         | "AnnounceGraveyardFace"
+         | "AnnounceExileAllowanceAlternative"
+@@ -724,7 +744,22 @@
+         | "PlayLinkedFreeLand"
+         | "PlayLinkedPaidLand"
+         | "PlayResolutionLandBack" => json!({"kind":"PlayLand","card":id()}),
+-        "PayCompanion" => json!({"kind":"PayCosts","payment":v["payment"]}),
++        // Manual sacrifice mana can offer several permanents for the same
++        // source. Expose the cost that varies, not an invented mana output.
++        "AnnounceManaWithSacrifice" => json!({"kind":"Sacrifice","object":v["sacrifice"]}),
++        "ChooseAttackExert" => json!({"kind":"ChooseOptional","accept":v["exert"]}),
++        "ChooseGameLossDestination" => json!({"kind":"ChooseOptional","accept":v["exile"]}),
++        "RevealDrawnCard" | "DeclineDrawnCardReveal" => {
++            json!({"kind":"ChooseOptional","accept": k == "RevealDrawnCard"})
++        }
++        "ChooseResolutionColors" => {
++            // Multi-color analogue of ChooseResolutionColor, in WUBRG order.
++            let mask = v["colors"].as_u64()?;
++            let colors: [u32; 6] =
++                std::array::from_fn(|i| u32::from(i < 5 && mask & (1 << i) != 0));
++            json!({"kind":"ChooseMana","production":colors})
++        }
++        "PaySuspend" | "PayCompanion" => json!({"kind":"PayCosts","payment":v["payment"]}),
+         "ChooseDefiler" => json!({"kind":"ChooseOptional","accept":v["pay"]}),
+         "ChooseDamageAsUnblocked" => json!({"kind":"ChooseOptional","accept":v["accept"]}),
+         "ChooseMutationPlacement" => json!({"kind":"ChooseOptional","accept":v["on_top"]}),
+@@ -744,14 +779,20 @@
+         "ChooseSearchHand" | "ChooseSearchShuffle" => {
+             json!({"kind":"ChooseSearch","object":v["object"]})
+         }
+-        "PayBeamMeUpReturn" | "ChooseEntryReplacementEntrant" | "ChooseTransformCopy" => {
++        "RevealOpeningHand"
++        | "PayBeamMeUpReturn"
++        | "ChooseEntryReplacementEntrant"
++        | "ChooseTransformCopy" => {
+             json!({"kind":"ChooseHandCard","object":v["object"]})
+         }
+         "ChooseMergeOrder" => json!({"kind":"ChooseHandCard","object":v["first"]}),
+         "ChooseEnlist" if !v["contributor"].is_null() => {
+             json!({"kind":"ChooseHandCard","object":v["contributor"]})
+         }
+-        "ChooseDrawExileReplacement"
++        "ChooseGameLossReplacement"
++        | "ChooseDrawLookReplacement"
++        | "ChooseWinEmptyDrawReplacement"
++        | "ChooseDrawExileReplacement"
+         | "ChooseCyclingDrawExile"
+         | "ChoosePersistentDrawExile"
+         | "ChooseFaceDownDrawExile"
+@@ -763,7 +804,12 @@
+         "ChooseCompanion" | "ChooseCombinedOutsideCard" => {
+             json!({"kind":"ChooseOutsideCard","index":v["index"]})
+         }
+-        "SelectOutsideSourcePlay"
++        // Original spell IDs and player-counter multisets do not belong
++        // in the old card-counter vocabulary. Retain the public menu order.
++        "ChooseSpellCopyOrder"
++        | "SelectTargetPlayerCounter"
++        | "ChoosePlayerCounterRemoval"
++        | "SelectOutsideSourcePlay"
+         | "SelectGrantedOutsidePlay"
+         | "OpenCombinedSearchSource"
+         | "SelectStackPayment"
+@@ -1069,6 +1115,151 @@
+     }
+ 
+     #[test]
++    fn schema_271_keeps_legal_choices_and_masks_unrepresented_ids() {
++        use rustmage::{CastFace, PaidCastOrigin, PlayerCounterKind, PlayerCounters};
++        let object = ObjectRef {
++            card: 43,
++            generation: 8,
++        };
++        let source = ObjectRef {
++            card: 11,
++            generation: 2,
++        };
++        let payment = [1, 0, 0, 1, 0, 0];
++        let cast = json!({"kind":"AnnounceCast","card":43});
++        let choose = json!({"kind":"ChooseHandCard","object":object});
++        let accept = json!({"kind":"ChooseOptional","accept":true});
++        let decline = json!({"kind":"ChooseOptional","accept":false});
++        let by_position = json!({"kind":"ChooseMode","mode":7});
++        for (action, expected) in [
++            (
++                Action::AnnounceCounterLimitedZeroCast {
++                    object,
++                    provider: source,
++                    face: CastFace::Normal,
++                    flash_surcharge: false,
++                    origin: PaidCastOrigin::Ordinary,
++                },
++                &cast,
++            ),
++            (Action::AnnounceSuspend { object }, &cast),
++            (
++                Action::ChooseDrawLookReplacement { source: object },
++                &choose,
++            ),
++            (
++                Action::ChooseGameLossReplacement { source: object },
++                &choose,
++            ),
++            (
++                Action::ChooseWinEmptyDrawReplacement { source: object },
++                &choose,
++            ),
++            (Action::RevealOpeningHand { object }, &choose),
++            (Action::ChooseAttackExert { exert: true }, &accept),
++            (Action::ChooseGameLossDestination { exile: false }, &decline),
++            (Action::RevealDrawnCard, &accept),
++            (Action::DeclineDrawnCardReveal, &decline),
++            (
++                Action::SelectTargetPlayerCounter {
++                    counter: PlayerCounterKind::Energy,
++                },
++                &by_position,
++            ),
++            (
++                Action::ChoosePlayerCounterRemoval {
++                    counters: PlayerCounters {
++                        energy: 2,
++                        ..Default::default()
++                    },
++                },
++                &by_position,
++            ),
++            (Action::ChooseSpellCopyOrder { original: 23 }, &by_position),
++            (
++                Action::ChooseSpellCopyOrder { original: u64::MAX },
++                &by_position,
++            ),
++        ] {
++            let row = json!(action);
++            assert_eq!(project_action(&row, 7).as_ref(), Some(expected), "{row}");
++        }
++        for (action, expected) in [
++            (
++                Action::PaySuspend { payment },
++                json!({"kind":"PayCosts","payment":payment}),
++            ),
++            (
++                Action::AnnounceManaWithSacrifice {
++                    source,
++                    ability: 0,
++                    sacrifice: object,
++                },
++                json!({"kind":"Sacrifice","object":object}),
++            ),
++            (
++                Action::ChooseResolutionColors { colors: 0b10101 },
++                json!({"kind":"ChooseMana","production":[1,0,1,0,1,0]}),
++            ),
++        ] {
++            assert_eq!(project_action(&json!(action), 7), Some(expected));
++        }
++    }
++
++    #[test]
++    fn schema_271_frozen_context_rejects_stale_views_and_recovers_optional_counter() {
++        let mut features = Features {
++            v: Default::default(),
++            sources: Default::default(),
++            zeros: json!({}),
++        };
++        let mut view = json!({"schema":259,"decision":"attack_exert"});
++        let menu = [json!(Action::ChooseAttackExert { exert: false })];
++        assert!(features.make(&view, &menu).is_err());
++        view["schema"] = json!(271);
++        let req = features.make(&view, &menu).unwrap();
++        assert_eq!(
++            req["raw_projection"],
++            json!({"schema":198, "_source_schema":271, "decision":"effect_choice"})
++        );
++        assert_eq!(
++            req["actions"][0],
++            json!({"kind":"ChooseOptional","accept":false})
++        );
++        let kind = "AnnounceGraveyardWithLife";
++        features.v.new.insert(
++            kind.into(),
++            [
++                "object",
++                "face",
++                "method",
++                "flash_surcharge",
++                "life",
++                "entry_counter",
++            ]
++            .map(String::from)
++            .to_vec(),
++        );
++        view["decision"] = json!("priority");
++        let action = json!(Action::AnnounceGraveyardWithLife {
++            object: ObjectRef {
++                card: 6,
++                generation: 1
++            },
++            face: rustmage::CastFace::Normal,
++            method: rustmage::CastMethod::Normal,
++            flash_surcharge: false,
++            life: 2,
++            entry_counter: None,
++        });
++        assert!(action.get("entry_counter").is_none());
++        let req = features.make(&view, std::slice::from_ref(&action)).unwrap();
++        assert_eq!(req["actions"][0], json!({"kind":"AnnounceCast","card":6}));
++        assert_eq!(req["extras"][0]["runtime.AnnounceGraveyardWithLife"], true);
++        assert!(action.get("entry_counter").is_none());
++    }
++
++    #[test]
+     fn funding_features_ignore_attempt_ids_and_mark_lot_restrictions() {
+         let features = Features {
+             v: Default::default(),
