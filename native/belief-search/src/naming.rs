@@ -1,4 +1,4 @@
-//! Reduce large name prompts using only the deciding seat's knowledge.
+//! Reduce naming prompts using only the deciding seat's knowledge.
 //! The rules engine still validates the original, typed choice.
 use crate::bank::{Bank, Law};
 use rustmage::{Action, Card, CardName, EntryChoiceValue, Observation};
@@ -62,6 +62,36 @@ fn choice(action: &Action) -> Option<CardName> {
             value: EntryChoiceValue::CardName(name),
         } => Some(*name),
         _ => None,
+    }
+}
+
+/// These choices depend only on the acting deck. In particular, no
+/// opponent forecast or minimum menu size applies to restricted mana.
+pub(crate) fn filter_mana_types(view: &mut Observation, main: impl IntoIterator<Item = Card>) {
+    let Some(entry) = &view.entry_value else {
+        return;
+    };
+    if view.actor != Some(view.viewer) {
+        return;
+    }
+    let types = entry.deck_mana_types(main);
+    if types.is_empty() {
+        return;
+    }
+    let keep = |a: &Action| {
+        matches!(a, Action::ChooseEntryValue { value: EntryChoiceValue::CreatureType(t) }
+            if types.contains(t))
+    };
+    // Preserve order, Concede and the entire menu if no legal type matches.
+    if view.actions.iter().any(keep) {
+        view.actions.retain(|a| {
+            !matches!(
+                a,
+                Action::ChooseEntryValue {
+                    value: EntryChoiceValue::CreatureType(_)
+                }
+            ) || keep(a)
+        });
     }
 }
 
@@ -260,6 +290,45 @@ mod tests {
         v.decision = "land_card_name";
         v.actions = CardName::lands().map(action).collect();
         v
+    }
+
+    #[test]
+    fn short_mana_prompts_use_only_the_acting_deck_and_keep_legal_order() {
+        use rustmage::{CreatureType, EntryChoiceKind, EntryChoiceView};
+        let choice = |s| Action::ChooseEntryValue {
+            value: EntryChoiceValue::CreatureType(CreatureType::from_name(s).unwrap()),
+        };
+        let mut v = menu();
+        v.decision = "entry_value";
+        v.entry_value = Some(EntryChoiceView {
+            object: v.objects[0].reference,
+            card: card("Eclipsed Realms"),
+            kind: EntryChoiceKind::CreatureTypes(&["Elf", "Goblin", "Merfolk"]),
+            opponent_hand: None,
+            selected: vec![],
+        });
+        v.actions = vec![
+            choice("Goblin"),
+            Action::Concede,
+            choice("Merfolk"),
+            choice("Elf"),
+        ];
+        let original = v.actions.clone();
+        filter_mana_types(&mut v, [card("Forest"), card("Bear Cub")]);
+        assert_eq!(v.actions, original);
+        let main = ["Boggart Mischief", "Llanowar Elves", "Llanowar Elves"].map(card);
+        filter_mana_types(&mut v, main);
+        assert_eq!(
+            v.actions,
+            [choice("Goblin"), Action::Concede, choice("Elf")]
+        );
+
+        v.actions = original.clone();
+        let entry = v.entry_value.as_mut().unwrap();
+        entry.card = card("Roaming Throne");
+        entry.kind = EntryChoiceKind::CreatureType;
+        filter_mana_types(&mut v, main);
+        assert_eq!(v.actions, original);
     }
 
     #[test]

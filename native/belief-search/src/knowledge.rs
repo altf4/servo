@@ -293,7 +293,11 @@ impl Knowledge {
         main: &[Card],
         belief: &crate::sample::Belief,
     ) {
-        if self.names.is_none() || v.viewer != self.viewer || !crate::naming::large(v) {
+        if self.names.is_none() || v.viewer != self.viewer {
+            return;
+        }
+        crate::naming::filter_mana_types(v, main.iter().copied());
+        if !crate::naming::large(v) {
             return;
         }
         let predictions = if self.broken.is_none()

@@ -212,7 +212,7 @@ The [example files](configs/) are complete overrides of the fields they name. `d
 | `player.per_turn`, `max_attempts` | Attempt caps per turn and per game. Zero removes the corresponding cap. Unsupported positions count as attempts. |
 | `player.trace`, `seed` | Number of completed traces retained per game and an independent planner seed. |
 | `player.search.attack_all` | Offer one [Attack All](src/attack_all.rs) choice in search mode, including policy draws when the planner skips a decision. Enabled for new Rust defaults, self-play learners and the paired, tree, smoke and timed presets. An existing `search` object without the key keeps its original menu. |
-| `player.search.shortlist_names` | [Narrow large card-name choices](src/naming.rs) in play and rollouts. Enabled for new Rust defaults, new self-play learners and the paired, tree, smoke, timed and shadow presets. A saved `search` object without this key keeps the old behavior for Control compatibility. |
+| `player.search.shortlist_names` | [Narrow large card-name choices and creature types for restricted mana](src/naming.rs) in play and rollouts. Enabled for new Rust defaults, new self-play learners and the paired, tree, smoke, timed and shadow presets. A saved `search` object without this key keeps the old behavior for Control compatibility. |
 | `player.search.width` | Up to this many distinct typed choices including the sampled action and pass or finish when available. Different physical copies can have different permissions or be publicly known. |
 | `scoring_threads` | Threads per live decision including the caller, 1–16. Use one for multi-game panels. Linux fleet workers can [borrow spare slots for scoring](../search-fleet/dynamic-scoring.md). Only paired scoring and rechecks can run concurrently. Planning visits and floating-point reductions stay in serial order. The panel limits workers × scoring threads to 96. |
 | `worlds`, `max_worlds` | Paired scoring samples. To enable adaptive draws, raise the second limit. All alternatives double together when the top two estimates are within the larger of one point or `adaptive_sigma` paired standard errors. |
@@ -265,6 +265,21 @@ The library test `vulcan_mind_meld_preserves_search_at_priority` checks both cas
 ### Failed casts during resolution
 
 Some effects, including Chandra, Torch of Defiance’s first +1, can offer the same spell again after a failed payment rolls back. In live play and rollouts, Servo skips that exact cast only when RustMage reports the matching failed attempt and the player sees the same offer again. Other cards, faces and alternative casting costs remain available, as does finishing the effect. A change in visible state, such as available mana, or finishing the offer clears the restriction. Changing only how the player would pay after selecting the same cast does not reopen it.
+
+### Creature types for restricted mana
+
+With `player.search.shortlist_names` enabled, search asks RustMage for the
+offered creature types printed in the acting player's registered main deck.
+For Cavern of Souls or Secluded Courtyard, a deck whose only creature is
+Llanowar Elves gets Druid and Elf even if every copy is still in the library.
+Eclipsed Realms can also pay for Kindred spells and keeps its eight-type limit.
+Modal spell faces count. Changelings contribute their printed types.
+
+This works on short menus and requires no opponent forecast. A simulated
+opponent uses its sampled main. A single matching type is automatic. With
+no match, the original menu stays available. The same mode settings as for
+card names apply. The [engine patch](engine.patch) backports RustMage's
+`EntryChoiceView::deck_mana_types` query to the pinned catalog.
 
 ### Card-name choices
 
