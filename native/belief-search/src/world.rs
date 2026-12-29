@@ -326,23 +326,30 @@ pub struct LineNames<'a> {
 impl LineNames<'_> {
     pub fn observe(&mut self, v: &mut Observation, game: &Game) {
         self.history.observe(v);
-        if !crate::naming::large(v) {
+        let large = crate::naming::large(v);
+        if !large && v.entry_value.is_none() {
             return;
         }
         let w = self.worlds;
         let seen = self.history.against(v.viewer);
         if v.viewer == w.track.viewer {
+            if !large {
+                return crate::naming::filter_mana_types(v, w.own.main.iter().copied());
+            }
             let predicted = w
                 .names
                 .get_or_init(|| crate::naming::predicted(&w.belief.bank, &w.prediction.law));
             crate::naming::filter(v, &w.own.main, seen, predicted);
         } else {
             let bank = &w.belief.bank;
-            let main: Vec<_> = bank.decks[self.sampled]
+            let main = bank.decks[self.sampled]
                 .items
                 .iter()
-                .filter_map(|&(id, _)| bank.card(id).ok())
-                .collect();
+                .filter_map(|&(id, _)| bank.card(id).ok());
+            if !large {
+                return crate::naming::filter_mana_types(v, main);
+            }
+            let main: Vec<_> = main.collect();
             let predicted = Knowledge::from_prompt(v, w.belief, game.search_exiles(v.viewer));
             crate::naming::filter(v, &main, seen, &predicted);
         }

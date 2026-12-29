@@ -92,6 +92,13 @@ struct Rig {
 impl Rig {
     fn deal(a: (&str, &[&str]), b: (&str, &[&str])) -> Result<Self> {
         let decks = [main_deck(a.0, a.1), main_deck(b.0, b.1)];
+        Self::opening(decks, |v, w| has(v, a.1) && has(w, b.1))
+    }
+
+    fn opening(
+        decks: [Vec<Card>; 2],
+        accept: impl Fn(&Observation, &Observation) -> bool,
+    ) -> Result<Self> {
         for seed in 42..4096 {
             let g = Game::new_with_proposal_affordability(Config {
                 decks: decks.clone(),
@@ -100,7 +107,7 @@ impl Rig {
                 deck_rules: DeckRules::Constructed,
             })
             .map_err(|e| format!("fixture registration {e:?}"))?;
-            if has(&g.observe(P0), a.1) && has(&g.observe(P1), b.1) {
+            if accept(&g.observe(P0), &g.observe(P1)) {
                 return Ok(Self {
                     g,
                     pilot: Pilot::new(123),
@@ -1189,6 +1196,12 @@ pub fn run(dir: &Path, models: &Path) -> Result<()> {
             Err(e) => failures.push(format!("{name}: {e}")),
         }
     }
+    for land in ["Cavern of Souls", "Secluded Courtyard"] {
+        match crate::play::catch_engine(|| restricted_mana(&a, land)) {
+            Ok(()) => good.push(land),
+            Err(e) => failures.push(format!("{land}: {e}")),
+        }
+    }
     match crate::play::catch_engine(|| spyglass(&a)) {
         Ok(()) => good.push("spyglass_both_decks"),
         Err(e) => failures.push(format!("spyglass_both_decks: {e}")),
@@ -1744,6 +1757,75 @@ fn unfinished(_: &Loaded) -> Result<()> {
         || report::resolved_interval(&[(0., 0)]).is_some()
     {
         return Err("incorrect unfinished-game accounting".into());
+    }
+    Ok(())
+}
+
+// The only useful type is in the library. Neither the opposing Elves nor
+// the hundreds of other legal names should get a policy draw.
+fn restricted_mana(a: &std::sync::Arc<Loaded>, land: &str) -> Result<()> {
+    use crate::{Mode, Seat, Settings, Table, Transition};
+    use rustmage::{CreatureType, EntryChoiceValue};
+
+    let decks = [
+        main_deck("Forest", &[land, "Bear Cub"]),
+        main_deck("Forest", &["Llanowar Elves"]),
+    ];
+    let mut f = Rig::opening(decks, |own, _| {
+        has(own, &[land]) && !has(own, &["Bear Cub"])
+    })?;
+    f.track[0] = Knowledge::new(P0).with_names(true);
+    let root = f.reach(a, |v| main(v, P0), |_| None)?;
+    let action = play(&root, land).ok_or("missing land")?;
+    let bear = ChooseEntryValue {
+        value: EntryChoiceValue::CreatureType(
+            CreatureType::from_name("Bear").ok_or("missing Bear type")?,
+        ),
+    };
+
+    let pos = f.g.search_position(P0, root.revision)?;
+    let worlds = crate::world::Worlds::new(&a.belief, &mut f.track[0], &root, &f.decks[0], pos)?;
+    let (world, sampled) = worlds.build_with_deck(42, false)?;
+    let mut line = Line::start(
+        &world,
+        worlds.view(),
+        &f.pilot.simulation(P0, 0),
+        &action,
+        27,
+    )?;
+    let mut view = line.game.observe(P0);
+    worlds
+        .line_names(sampled)
+        .ok_or("missing rollout history")?
+        .observe(&mut view, &line.game);
+    let Event::Choice(menu) = line.pilot.prepare(
+        &mut line.game,
+        &view,
+        &a.core.policy,
+        &mut f.scratch,
+        false,
+        LIMIT,
+    )?
+    else {
+        return Err("missing simulated land prompt".into());
+    };
+    if menu.actions != [bear.clone()] || menu.needs_scores() {
+        return Err("simulated land was not forced to Bear".into());
+    }
+
+    f.apply(&root, action)?;
+    let cfg = Settings {
+        mode: Mode::Search,
+        ..Default::default()
+    };
+    let seats = [Seat::configured(a, &cfg), Seat::sampled(&a.core.policy)];
+    let mut table = Table::start(f.g, f.decks, seats, 123, 42)?;
+    let before = table.pilot_for_replay().probe();
+    let choice = table.step(P0, table.revision(), None)?;
+    if !matches!(choice, Transition::Played(x) if x == bear)
+        || before != table.pilot_for_replay().probe()
+    {
+        return Err("live land was not forced to Bear".into());
     }
     Ok(())
 }
