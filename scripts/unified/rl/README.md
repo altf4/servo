@@ -1,5 +1,41 @@
 # Unified C reinforcement learning
 
+## Defaults for new runs
+
+Use [ppo.py](ppo.py) for each round, starting at round 000 in a new run directory.
+The [PPO model](ppo_model.py) targets **4,096 decisions per minibatch**.
+Adam starts at **1.2e-5 for the policy and shared weights** and
+**2.4e-4 for auxiliary weights**, four times the original rates.
+Each of the two passes splits the shuffled decisions into nearly equal batches.
+The reader histories and each value view are also covered once per pass.
+Imitation, value-only warmup, proposal replay and KL evaluation retain their
+original batch sizes.
+
+The learner accepts one verified merged batch at a time. With the same runtime
+and environment as [job.sh](job.sh), invoke it from the Servo checkout.
+
+```bash
+python3 -B scripts/unified/rl/ppo.py --imitation "$IMITATION" --run "$RUN" \
+    --batch "$MERGED" --round "$ROUND" --domain "$DOMAIN" --player "$PLAYER" \
+    --packed-sha "$(sha256sum "$MERGED/packed.json" | cut -d' ' -f1)"
+```
+
+The version 2 receipt and checkpoint record the effective settings. Initial
+rates apply once, when value warmup finishes. A retry halves both rates, and
+resuming restores the saved rates and moments. The same command routes a
+version 1 run to the [original learner](learner.py), whose checksum is also
+pinned by the shared-state study. Use [shards_test.sh](shards_test.sh) for a
+disposable CPU integration check.
+
+On Raytracer's RTX 4090, six PPO passes took 69.4 seconds at 4,096
+and 197.8 seconds at 512. Including self-play, the two additional rounds
+saved 3.3% of elapsed time. After three rounds, 4,096 scored 50.975% against
+512 on 500 fresh deals (2,000 starts, 95% interval 49.50%–52.45%).
+This comparison used one training seed. The December 27 receiver and fleet
+below are tied to their existing study and its saved configuration.
+
+## December 27 study
+
 This is an experimental continuation of the [held-out imitation study](../../../docs/benchmarks/unified-c-2026-12-28/README.md). It leaves the original C checkpoint, all other branches and the model registry untouched. It uses one seed, 42. All training runs on Raytracer. Only the inference model, frozen inference reference, engine, deck schedule inputs and generation code go to Verda.
 
 ## What counts as a training game
@@ -37,4 +73,4 @@ From the round 42 restart, the [dispatcher](driver.py) reserves a missing group 
 
 Starting at round 8, each complete compressed shard can reach Raytracer while other groups are still running. The lease owner releases each host independently after all its assigned shards are verified on the relay. From round 9, provisioning and staging the fixed package can overlap the preceding GPU update. Only a committed checkpoint unlocks the next generation step. The immutable setup archive has no candidate weights. Model files travel in a separate hash-verified archive. An interrupted SSH stream can resume downloading the same sealed data. The service never reuses a stale export. Game and training settings remain fixed. Use consecutive checkpoint timestamps for throughput because the phases overlap.
 
-Shard assignments are fixed independently of completion order. [shards.py](shards.py) derives disjoint schedules. [repack.py](repack.py) checks that the transmitted PPO data reconstructs each original tape byte for byte. [merge.py](merge.py) reconstructs the native draws from the pinned deck catalog and verifies the reported starts, seats, splits, tape sizes and checksums. [receiver.py](receiver.py) keeps the compressed archives. [learner.py](learner.py) verifies the checkpoint and fitting data before training. [coordinator.py](coordinator.py) fetches a new inference export only after the previous round commits.
+Shard assignments are fixed independently of completion order. [shards.py](shards.py) derives disjoint schedules. [repack.py](repack.py) checks that the transmitted PPO data reconstructs each original tape byte for byte. [merge.py](merge.py) reconstructs the native draws from the pinned deck catalog and verifies the reported starts, seats, splits, tape sizes and checksums. [receiver.py](receiver.py) keeps the compressed archives. [ppo.py](ppo.py) selects the learner for the saved run, which verifies the checkpoint and fitting data before training. [coordinator.py](coordinator.py) fetches a new inference export only after the previous round commits.

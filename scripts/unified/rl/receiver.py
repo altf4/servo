@@ -77,7 +77,7 @@ def fit(i):
                 shutil.copyfile(path,record/path.name)
         status('training',i,accepted=accepted['accepted'],starts=accepted['starts'],
                validation_seconds=round(time.time()-before,1))
-        child('learner.py','--imitation',IMITATION,'--run',RUN,'--batch',merged,'--round',i,
+        child('ppo.py','--imitation',IMITATION,'--run',RUN,'--batch',merged,'--round',i,
               '--domain',DOMAIN,'--player',PLAYER,'--packed-sha',sha(merged/'packed.json'))
         folder = RUN/rnd_name(i)
         check((folder/'complete.json').is_file(),'missing learner receipt')

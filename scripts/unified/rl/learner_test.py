@@ -8,9 +8,11 @@ import argparse
 import os
 from pathlib import Path
 import sys
+from unittest.mock import Mock, patch
 
 sys.path.append('/usr/lib/python3/dist-packages')
 import learner
+import ppo_model
 from learner import assets, belief, check, load, model_files, np, sha, torch, train, write
 
 
@@ -22,6 +24,20 @@ def rejects(operation):
     raise AssertionError('accepted a changed artifact')
 
 
+def check_schedule():
+    # One example beyond two full batches must not become a one-row update.
+    info = np.zeros((17, 6), dtype=np.int64)
+    info[7:, 3] = 1
+    lengths = np.arange(11) % 4
+    steps = (8193 + ppo_model.SETTINGS['ppo_batch'] - 1) // ppo_model.SETTINGS['ppo_batch']
+    batches, coverage = ppo_model._schedule(8193, info, lengths, steps, 1043)
+    check(steps == 3 and coverage['decision_batch_range'] == [2731, 2731], 'tiny last batch')
+    for parts, expected in zip(zip(*batches), (range(8193), range(7), range(7,17), range(11)), strict=True):
+        check(np.array_equal(np.sort(np.concatenate(parts)), list(expected)), 'uneven coverage')
+    info[0, 4] = 8
+    rejects(lambda: ppo_model._schedule(8193, info, lengths, steps, 1043))
+
+
 def fixture(root, lockfile):
     check(root.resolve().is_relative_to(Path(os.environ['TMPDIR']).resolve()), 'fixture outside scratch')
     root.mkdir()
@@ -31,9 +47,9 @@ def fixture(root, lockfile):
     check(sha(lockfile) == epoch['lock'], 'fixture lock')
     control = Path(os.environ['CONTROL'])
     def fresh():
-        return train.Model('C', assets.Assets(control), belief.Reader(control, 'cpu'), lock['values']['scale'])
+        return ppo_model.Model('C', assets.Assets(control), belief.Reader(control, 'cpu'), lock['values']['scale'])
     m = fresh()
-    learner.load_state(m, seed/'C/epoch-10', epoch)
+    m.load_imitation(seed/'C/epoch-10/state.pt', epoch)
     check(learner.adam_identity(m)['steps'] > 0, 'missing BC moments')
     # Tiny numeric tensors cover both views. Corrupting the held-out labels
     # must have no effect on the fitting update.
@@ -46,14 +62,19 @@ def fixture(root, lockfile):
                     ('ids',np.arange(1,361,dtype='<u2'))]:
         np.save(packed/(name+'.npy'), a, allow_pickle=False)
     result = learner.warmup(m, root, lambda *a,**k: None)
-    check(not m.opt.state and m.opt.param_groups[0]['lr'] == train.SETTINGS['ppo_lr'], 'fresh PPO Adam')
+    check(not m.opt.state and learner.adam_identity(m)['learning_rates'] == [1.2e-5, 2.4e-4], 'fresh PPO Adam')
+    snapshot = m.snapshot()
+    check(snapshot['settings']['ppo_batch'] == 4096 and snapshot['imitation_settings'] == lock['settings']
+          and snapshot['imitation_settings']['ppo_batch'] == 512, 'effective settings')
+    rejects(lambda: m.restore(dict(snapshot, settings=dict(snapshot['settings'], ppo_batch=512))))
+    rejects(lambda: m.restore(dict(snapshot, imitation_settings={})))
     check(all(t.requires_grad for t in m.p.values()), 'warmup freeze leaked')
     check(result['epochs'][-1]['rows'] == [24,24], 'wrong split')
     digest = train.digest(m.p)
     rows[rows[:,4] >= 8,5] *= -1
     np.save(packed/'info.npy', rows, allow_pickle=False)
     second = fresh()
-    learner.load_state(second, seed/'C/epoch-10', epoch)
+    second.load_imitation(seed/'C/epoch-10/state.pt', epoch)
     learner.warmup(second, root, lambda *a,**k: None)
     check(train.digest(second.p) == digest, 'held-out data influenced warmup')
     exported = learner.export(m, root/'model', 0, base, 1.)
@@ -67,7 +88,17 @@ def fixture(root, lockfile):
         loss = sum(model.p[k].square().mean() for k in ('views.value.player.0','actor.score.0'))
         loss.backward()
         model.opt.step()
-    update(m)
+    # Force one rollback through the real retry loop with a small Adam step.
+    def attempt(*args, **kwargs):
+        update(m)
+        return dict(learning_rates=learner.adam_identity(m)['learning_rates'])
+    source = Mock()
+    source.check.return_value = dict(accepted=True)
+    with patch.object(m, 'epoch', side_effect=attempt):
+        accepted = m.improve(source, [root], None, 1, 1, exercise_retry=True)
+    check(accepted['rejected'][0]['learning_rates'] == [1.2e-5, 2.4e-4]
+          and accepted['learning_rates'] == [6e-6, 1.2e-4]
+          and learner.adam_identity(m)['steps'] == 1, 'KL rollback and rate reduction')
     info.update(checkpoint=m.save(root/'state.pt'), digest=train.digest(m.p), optimizer=learner.adam_identity(m))
     learner.load_state(second, root, info)
     for model in (m, second):
@@ -80,6 +111,7 @@ def fixture(root, lockfile):
 
 if __name__ == '__main__':
     torch.set_num_threads(1)
+    check_schedule()
     parser = argparse.ArgumentParser()
     parser.add_argument('scratch', type=Path)
     parser.add_argument('lockfile', type=Path)

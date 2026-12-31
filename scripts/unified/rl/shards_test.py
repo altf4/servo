@@ -153,16 +153,45 @@ def learn(rnd, batch):
     run = TMP/'training'
     path = run/f'round-{rnd:03d}'
     if not (path/'complete.json').is_file():
-        child('learner.py','--smoke','--imitation',SEED,'--run',run,'--batch',batch,
+        child('ppo.py','--smoke','--imitation',SEED,'--run',run,'--batch',batch,
               '--round',rnd,'--domain',DOMAIN,'--player',PLAYER,'--packed-sha',sha(batch/'packed.json'))
     info = load(path/'complete.json')
     assert info['round']==rnd and info['config']['smoke']
+    settings = info['config']['settings']
+    assert info['config']['version'] == 2 and settings['ppo_batch'] == 4096
+    assert [settings['ppo_lr'], settings['ppo_aux_lr']] == [1.2e-5, 2.4e-4]
+    if not rnd:
+        assert info['optimizer']['learning_rates'] == [1.2e-5, 2.4e-4]
+    else:
+        previous = load(run/f'round-{rnd-1:03d}/complete.json')
+        assert info['initial_optimizer'] == previous['optimizer']
+        assert len(info['update']['epochs']) == 2
+        for epoch in info['update']['epochs']:
+            assert epoch['batch_size'] == 4096 and epoch['coverage']['exact_once']
+            assert epoch['steps'] == (info['input']['decisions'] + 4095)//4096
+            assert epoch['histories'] == info['input']['histories']
+            assert epoch['value_per_view'] == epoch['coverage']['value_rows']
     model = path/'model'
     meta = shards.model_identity(model)
     shards.check_model(meta,rnd)
     assert meta['model']['rl']['initialization']==('value-warmup' if not rnd else 'ppo')
     shutil.copyfile(path/'complete.json',OUT/f'round-{rnd:03d}.json')
     return model
+
+
+def legacy_resume(batch):
+    """A saved version-1 run must still pass its own commit checks."""
+    run = TMP/'legacy'
+    args = ['--smoke', '--imitation', SEED, '--run', run, '--batch', batch,
+            '--round', 0, '--domain', DOMAIN, '--player', PLAYER, '--packed-sha', sha(batch/'packed.json')]
+    receipt = run/'round-000/complete.json'
+    child('learner.py', *args)
+    original = sha(receipt)
+    info = load(receipt)
+    assert info['config']['settings']['ppo_batch'] == 512
+    assert info['optimizer']['learning_rates'] == [3e-6, 6e-5]
+    child('ppo.py', *args)
+    assert sha(receipt) == original
 
 
 if __name__=='__main__':
@@ -172,6 +201,7 @@ if __name__=='__main__':
     original = SEED/'C/round-00/model'
     warm = collect('warmup',original,0)
     init = learn(0,warm)
+    legacy_resume(warm)
     ppo = collect('ppo',init,1)
     candidate = learn(1,ppo)
     for mode in ('policy','search'):
