@@ -22,7 +22,7 @@ export TMPDIR=$scratch PYTHONDONTWRITEBYTECODE=1
 cd "$scratch"
 mkdir source
 cp "$here"/{job.sh,cleanup.sh} .
-cp "$here"/{receiver,series,merge,shards,learner,repack}.py source/
+cp "$here"/{receiver,series,merge,shards,learner,ppo,ppo_model,repack}.py source/
 cp "$here"/../{trunk,belief,policy,value,train,calibrate,verify,assets,pack,telemetry}.py source/
 cp "$here/../../shared_cards/reader.py" source/belief_reference.py
 cp "$out/policy/libpolicy.so" .
