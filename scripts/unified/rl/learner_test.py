@@ -8,10 +8,11 @@ import argparse
 import os
 from pathlib import Path
 import sys
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.append('/usr/lib/python3/dist-packages')
 import learner
+import ppo
 import ppo_model
 from learner import assets, belief, check, load, model_files, np, sha, torch, train, write
 
@@ -36,6 +37,25 @@ def check_schedule():
         check(np.array_equal(np.sort(np.concatenate(parts)), list(expected)), 'uneven coverage')
     info[0, 4] = 8
     rejects(lambda: ppo_model._schedule(8193, info, lengths, steps, 1043))
+
+
+def exercise_round(driver, model, root, rnd, outcomes):
+    """Use real PPO passes, rollback and Adam, substituting tiny losses and KL decisions."""
+    def attempt(*args, **kwargs):
+        rates = [g['lr'] for g in model.opt.param_groups]
+        model.opt.zero_grad(set_to_none=True)
+        loss = sum(model.p[k].square().mean() for k in ('views.value.player.0', 'actor.score.0'))
+        loss.backward()
+        model.opt.step()
+        return dict(learning_rates=rates, policy=dict(samples=1))
+
+    with patch.object(learner.policy, 'PPO') as tapes, patch.object(model, 'epoch', side_effect=attempt):
+        source = tapes.return_value.__enter__.return_value
+        source.stats = dict(games=1, options=2)
+        source.n = 1
+        source.verify.return_value = dict(cpu_bit_exact_options=2)
+        source.check.side_effect = [dict(accepted=ok) for ok in outcomes]
+        return driver(model, root, rnd, None, dict(fitting=1, decisions=1), lambda *a, **kw: None)
 
 
 def fixture(root, lockfile):
@@ -83,30 +103,36 @@ def fixture(root, lockfile):
     graph = root/'model/assets/graph.json'
     graph.write_bytes(graph.read_bytes()+b' ')
     rejects(lambda: model_files(root/'model', info))
-    def update(model):
-        model.opt.zero_grad(set_to_none=True)
-        loss = sum(model.p[k].square().mean() for k in ('views.value.player.0','actor.score.0'))
-        loss.backward()
-        model.opt.step()
-    # Force one rollback through the real retry loop with a small Adam step.
-    def attempt(*args, **kwargs):
-        update(m)
-        return dict(learning_rates=learner.adam_identity(m)['learning_rates'])
-    source = Mock()
-    source.check.return_value = dict(accepted=True)
-    with patch.object(m, 'epoch', side_effect=attempt):
-        accepted = m.improve(source, [root], None, 1, 1, exercise_retry=True)
-    check(accepted['rejected'][0]['learning_rates'] == [1.2e-5, 2.4e-4]
-          and accepted['learning_rates'] == [6e-6, 1.2e-4]
-          and learner.adam_identity(m)['steps'] == 1, 'KL rollback and rate reduction')
+    # Fail once in each pass. Pass two must inherit the first reduction.
+    rates = [1.2e-5, 2.4e-4]
+    half, quarter = [6e-6, 1.2e-4], [3e-6, 6e-5]
+    outcomes = [False, True, False, True]
+    one, two = exercise_round(ppo.ppo_round, m, root, 1, outcomes)['epochs']
+    check(one['rejected'][0]['learning_rates'] == rates and one['learning_rates'] == half
+          and two['rejected'][0]['learning_rates'] == half and two['learning_rates'] == quarter,
+          'wrong within-round retry rates')
+    state = learner.adam_identity(m)
+    check(state['learning_rates'] == rates and state['steps'] == 2, 'static rates or step count')
+
+    # The v2 path still commits the reduced rates. After changing only its
+    # rates, every weight, moment, group setting and counter must match v3.
+    exercise_round(learner.ppo, second, root, 1, outcomes)
+    check(learner.adam_identity(second)['learning_rates'] == quarter, 'legacy rates')
+    rejects(lambda: exercise_round(ppo.ppo_round, second, root, 2, [True, True]))
+    for group, rate in zip(second.opt.param_groups, rates, strict=True):
+        group['lr'] = rate
+    check(train.digest(m.p) == train.digest(second.p) and learner.adam_identity(second) == state,
+          'rate reset changed weights or Adam state')
     info.update(checkpoint=m.save(root/'state.pt'), digest=train.digest(m.p), optimizer=learner.adam_identity(m))
     learner.load_state(second, root, info)
     for model in (m, second):
-        update(model)
+        result = exercise_round(ppo.ppo_round, model, root, 2, [True, True])
+        check(all(e['learning_rates'] == rates for e in result['epochs'])
+              and learner.adam_identity(model)['steps'] == 4, 'next round rates or step count')
     check(train.digest(m.p) == train.digest(second.p) and learner.adam_identity(m) == learner.adam_identity(second),
           'resume diverged')
     rejects(lambda: learner.load_state(m, root, dict(info,checkpoint='changed')))
-    print('Verified C restore, warmup isolation, holdout isolation, export hashes, Adam continuation and corruption checks')
+    print('Verified C warmup, export, temporary KL reductions, static rates, Adam resume and corruption checks')
 
 
 if __name__ == '__main__':

@@ -158,15 +158,20 @@ def learn(rnd, batch):
     info = load(path/'complete.json')
     assert info['round']==rnd and info['config']['smoke']
     settings = info['config']['settings']
-    assert info['config']['version'] == 2 and settings['ppo_batch'] == 4096
-    assert [settings['ppo_lr'], settings['ppo_aux_lr']] == [1.2e-5, 2.4e-4]
-    if not rnd:
-        assert info['optimizer']['learning_rates'] == [1.2e-5, 2.4e-4]
-    else:
+    assert info['config']['version'] == 3 and settings['ppo_batch'] == 4096
+    assert info['config']['rate_policy'] == 'static-per-round'
+    rates = [settings['ppo_lr'], settings['ppo_aux_lr']]
+    assert info['optimizer']['learning_rates'] == rates == [1.2e-5, 2.4e-4]
+    if rnd:
         previous = load(run/f'round-{rnd-1:03d}/complete.json')
         assert info['initial_optimizer'] == previous['optimizer']
+        assert info['initial_optimizer']['learning_rates'] == rates
         assert len(info['update']['epochs']) == 2
         for epoch in info['update']['epochs']:
+            for rejected in epoch['rejected']:
+                assert rejected['learning_rates'] == rates and not rejected['kl']['accepted']
+                rates = [r / 2 for r in rates]
+            assert epoch['learning_rates'] == rates and epoch['kl']['accepted']
             assert epoch['batch_size'] == 4096 and epoch['coverage']['exact_once']
             assert epoch['steps'] == (info['input']['decisions'] + 4095)//4096
             assert epoch['histories'] == info['input']['histories']
@@ -179,17 +184,23 @@ def learn(rnd, batch):
     return model
 
 
-def legacy_resume(batch):
-    """A saved version-1 run must still pass its own commit checks."""
-    run = TMP/'legacy'
+def legacy_resume(batch, version, driver, size, rates):
+    """Saved versions must still pass their own commit and source checks."""
+    # Pin the historical receipts independently of the driver generating this fixture.
+    expected_learner = {
+        1: '186fb7155e681010ccb521733d73d92d43b3d4fce493165875aba3891210f976',
+        2: 'f91f47d8b1dd35e666a4a2c2bd195af27aba152f10d55a348041c34c8e0b4eba',
+    }
+    run = TMP/f'legacy-{version}'
     args = ['--smoke', '--imitation', SEED, '--run', run, '--batch', batch,
             '--round', 0, '--domain', DOMAIN, '--player', PLAYER, '--packed-sha', sha(batch/'packed.json')]
     receipt = run/'round-000/complete.json'
-    child('learner.py', *args)
+    child(driver, *args)
     original = sha(receipt)
     info = load(receipt)
-    assert info['config']['settings']['ppo_batch'] == 512
-    assert info['optimizer']['learning_rates'] == [3e-6, 6e-5]
+    assert info['config']['learner'] == expected_learner[version]
+    assert info['config']['version'] == version and info['config']['settings']['ppo_batch'] == size
+    assert info['optimizer']['learning_rates'] == rates
     child('ppo.py', *args)
     assert sha(receipt) == original
 
@@ -201,7 +212,8 @@ if __name__=='__main__':
     original = SEED/'C/round-00/model'
     warm = collect('warmup',original,0)
     init = learn(0,warm)
-    legacy_resume(warm)
+    legacy_resume(warm, 1, 'learner.py', 512, [3e-6, 6e-5])
+    legacy_resume(warm, 2, 'ppo_v2.py', 4096, [1.2e-5, 2.4e-4])
     ppo = collect('ppo',init,1)
     candidate = learn(1,ppo)
     for mode in ('policy','search'):
