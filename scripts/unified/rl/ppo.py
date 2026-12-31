@@ -1,7 +1,7 @@
 """Default Unified C learner for one verified round of a new or resumed run.
 
-Round zero initializes PPO after value-only warmup. A saved version-1 run
-continues through the checksum-pinned 512 learner and its original Adam state.
+New runs use fixed rates across rounds, with temporary KL backoff within a
+round. Saved runs retain the learner and optimizer policy they started with.
 """
 import argparse
 from contextlib import closing
@@ -15,10 +15,11 @@ import time
 
 # The frozen learner also sets up the shared imports in the flat GPU bundle.
 if __package__:
-    from . import learner, ppo_model
+    from . import learner, ppo_model, ppo_v2
 else:
     import learner
     import ppo_model
+    import ppo_v2
 
 import assets
 from assets import check, load, sha, write
@@ -29,7 +30,8 @@ import verify
 
 
 def configuration(args):
-    return dict(version=2, branch='C', seed=train.SETTINGS['seed'], domain=args.domain,
+    return dict(version=3, rate_policy='static-per-round',
+                branch='C', seed=train.SETTINGS['seed'], domain=args.domain,
                 smoke=args.smoke, imitation=learner.PINS, learner=sha(__file__),
                 base_learner=sha(learner.__file__), ppo_model=sha(ppo_model.__file__),
                 warmup=learner.WARMUP, rounds=learner.ROUNDS,
@@ -38,12 +40,26 @@ def configuration(args):
                 reader_corrections='frozen', value_temperature='self-play development')
 
 
+def ppo_round(m, batch, rnd, ds, data, status):
+    rates = [ppo_model.PPO['ppo_lr'], ppo_model.PPO['ppo_aux_lr']]
+    check([g['lr'] for g in m.opt.param_groups] == rates, 'unexpected starting PPO rates')
+    update = learner.ppo(m, batch, rnd, ds, data, status)
+    # Both passes have succeeded. Keep their actual rates in the epoch records.
+    # Rollback may have replaced the groups, so look them up again here.
+    for group, rate in zip(m.opt.param_groups, rates, strict=True):
+        group['lr'] = rate
+    return update
+
+
 def run(args, status):
-    # Choose under learner.lock. The version-1 code still validates its entire
-    # config, including source hashes, chain, optimizer and input identity.
+    # Choose under learner.lock. Each historical driver verifies its own source
+    # hash, configuration, parent chain and optimizer against the saved run.
     first = learner.directory(args.run, 0) / 'complete.json'
-    if first.is_file() and load(first)['config']['version'] == 1:
-        return learner.run(args, status)
+    if first.is_file():
+        version = load(first)['config']['version']
+        if version in (1, 2):
+            return ppo_v2.run(args, status)
+        check(version == 3, 'unknown Unified C learner version')
     started = time.monotonic()
     rnd = args.round
     status('checking parent', ppo=ppo_model.PPO)
@@ -78,7 +94,7 @@ def run(args, status):
     with closing(belief.Dataset(train.paths([args.batch], 'belief'))) as ds:
         check(ds.games == data['fitting'] and len(ds) == data['histories'], 'reader split')
         status('training started', histories=len(ds), optimizer=previous)
-        update = learner.ppo(m, args.batch, rnd, ds, data, status) if rnd else learner.warmup(m, args.batch, status)
+        update = ppo_round(m, args.batch, rnd, ds, data, status) if rnd else learner.warmup(m, args.batch, status)
         current = learner.adam_identity(m)
         steps = sum(v['steps'] for v in update['epochs'])
         check(current['steps'] == (previous['steps']+steps if rnd else 0), 'optimizer step drift')

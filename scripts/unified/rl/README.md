@@ -4,7 +4,7 @@
 
 Use [ppo.py](ppo.py) for each round, starting at round 000 in a new run directory.
 The [PPO model](ppo_model.py) targets **4,096 decisions per minibatch**.
-Adam starts at **1.2e-5 for the policy and shared weights** and
+Every PPO round starts at **1.2e-5 for the policy and shared weights** and
 **2.4e-4 for auxiliary weights**, four times the original rates.
 Each of the two passes splits the shuffled decisions into nearly equal batches.
 The reader histories and each value view are also covered once per pass.
@@ -20,12 +20,18 @@ python3 -B scripts/unified/rl/ppo.py --imitation "$IMITATION" --run "$RUN" \
     --packed-sha "$(sha256sum "$MERGED/packed.json" | cut -d' ' -f1)"
 ```
 
-The version 2 receipt and checkpoint record the effective settings. Initial
-rates apply once, when value warmup finishes. A retry halves both rates, and
-resuming restores the saved rates and moments. The same command routes a
-version 1 run to the [original learner](learner.py), whose checksum is also
-pinned by the shared-state study. Use [shards_test.sh](shards_test.sh) for a
-disposable CPU integration check.
+New runs record version 3 and `rate_policy=static-per-round`. A rejected
+pass restores weights and Adam state, halves both rates and retries. A cut
+in the first pass carries through the second pass of the same round. The
+receipt records the actual rates in `update.epochs` and each rejected attempt.
+After both passes succeed, the learner restores only the two rate fields
+before saving. The next round inherits the updated moments and step counts
+at the original rates, including after a restart.
+
+The same command routes saved runs to their original checksum-pinned drivers,
+[version 1](learner.py) or [version 2](ppo_v2.py). Both keep any reduced
+rates across rounds. Use [shards_test.sh](shards_test.sh) for a disposable
+CPU integration check.
 
 On Raytracer's RTX 4090, six PPO passes took 69.4 seconds at 4,096
 and 197.8 seconds at 512. Including self-play, the two additional rounds
