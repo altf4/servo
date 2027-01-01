@@ -26,7 +26,7 @@ The local [fixture checks](human_test.py) use archived priorities and perturb hi
 
 For the [human imitation experiment](../README.md), use the player build only for inference on archived examples. [human.py](human.py) constructs the visible positions and [human_audit.py](human_audit.py) checks them. The simulated batches and direct gameplay panels documented below are outside the current experiment.
 
-The collector and paired runner use the [December 25 search profile](../../../docs/benchmarks/unified-c-2026-12-28/evaluation-protocol.json) and the schema-227 engine. The build reconstructs Servo `aeedeb143b9c6443be6955a72026b8a6025e22fc`, applies the frozen release patches, verifies its source inventory, then adds the signed trace and experimental sources in private scratch. No installed release or working engine is edited. Builds and smoke checks run under RustMage's resource guard. Use a fresh output folder for each invocation.
+The collector and paired runner use the [December 25 search profile](https://github.com/altf4/servo/blob/9ae7c71d6e207775f79f09682051c5663f2635f9/docs/benchmarks/unified-c-2026-12-28/evaluation-protocol.json) and the schema-227 engine. The build reconstructs Servo `aeedeb143b9c6443be6955a72026b8a6025e22fc`, applies the frozen release patches, verifies its source inventory, then adds the signed trace and experimental sources in private scratch. No installed release or working engine is edited. Builds and smoke checks run under RustMage's resource guard. Use a fresh output folder for each invocation.
 
 Run from the workspace root on Linux with the archived codec, RustMage checkout and local Cargo cache.
 

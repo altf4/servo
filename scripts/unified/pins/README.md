@@ -7,14 +7,14 @@ search settings. These source patches reproduce the study without changing it.
 Use a full Servo checkout containing the two commits below. The build scripts
 call [stage.sh](stage.sh) in a fresh private directory and remove that directory
 on exit. Keep RustMage's resource guard and the isolated Cargo target in place.
-The following inputs are tracked in this branch.
+The Control row links to the archived release.
 
 | Component | Source in Servo history | Changes applied in scratch | Recorded checksums |
 | --- | --- | --- | --- |
 | Human action replay | `dd669a9fa8fdcc140dcc26944aeb1490f8be5668` | [Bridge](bridge.patch) and the three Rust policy files | [Replay sources](bridge.sha256) |
 | Training player | `f7c3ae1c08905212c80eb1361ac5169b0e91bccc` | [December 25 parent](training.patch), [trace](trace.patch), sequencing and [training overlays](../native/build.sh) | [Player sources](training.sha256) |
 | Evaluation player | `dd669a9fa8fdcc140dcc26944aeb1490f8be5668` | [Evaluation adapter](release.patch) and [shared graph](../graph_overlay.py) | [Evaluation sources](evaluation.sha256) |
-| Control | Evaluation player | [Registration and paired replay](../release/install_overlay.py) | [Installed sources](../../../docs/benchmarks/unified-c-2026-12-28/sources.sha256) |
+| Control | Evaluation player | [Registration and paired replay](https://github.com/altf4/servo/blob/9ae7c71d6e207775f79f09682051c5663f2635f9/scripts/unified/release/install_overlay.py) | [Installed sources](https://github.com/altf4/servo/blob/9ae7c71d6e207775f79f09682051c5663f2635f9/docs/benchmarks/unified-c-2026-12-28/sources.sha256) |
 
 The training base has the same belief-search tree as the original local
 commit `aeedeb1`. The evaluation adapter includes the relevant changes from
