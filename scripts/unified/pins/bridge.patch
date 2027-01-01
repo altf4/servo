@@ -1,0 +1,858 @@
+diff --git a/native/belief-search/src/actor.rs b/native/belief-search/src/actor.rs
+index e6f31a9..dbb3b7c 100644
+--- a/native/belief-search/src/actor.rs
++++ b/native/belief-search/src/actor.rs
+@@ -1,9 +1,11 @@
+ //! Direct, stateless v6 actor inference. No value layer is loaded.
+-//! Keep original role offsets, directed messages and weighted reference pooling.
++//! Original v6 assets remain one-way. An explicit reverse table enables the
++//! bidirectional variant without changing the encoder or the search interface.
+
+ use crate::{
+     Result,
+     encoder::Record,
++    hand::{HandPair, pairs},
+     net::{Dense, Weights, add, relu, scaled},
+ };
+
+@@ -14,6 +16,7 @@ pub struct Actor {
+     local: Vec<Node>,
+     context: Vec<Node>,
+     relation: Vec<Node>,
++    reverse: Option<Vec<Node>>,
+     node_projection: Dense<32>,
+     message: Dense<32>,
+     global: Dense<32>,
+@@ -23,6 +26,80 @@ pub struct Actor {
+     id_node: Dense<16>,
+     id_hidden: Dense<64>,
+     id_score: Dense<1>,
++    hand: Option<Box<HandAttention>>,
++}
++
++// Optional policy residual. Only the output table name selects whether the
++// pair features include the projected mana channels. Both arms have exactly
++// the same tensors and start with a zero output layer.
++struct HandAttention {
++    projected: bool,
++    query: Dense<32>,
++    key: Dense<32>,
++    value: Dense<32>,
++    score: Dense<1>,
++}
++
++impl HandAttention {
++    fn load(w: &mut Weights) -> Result<Option<Box<Self>>> {
++        let projected = w.contains("actor.projected_hand_score.0");
++        let plain = w.contains("actor.hand_score.0");
++        if plain && projected {
++            return Err("ambiguous hand attention output".into());
++        }
++        if !plain && !projected {
++            if w.contains("actor.hand_query.0") {
++                return Err("missing hand attention output".into());
++            }
++            return Ok(None);
++        }
++        let output = if projected {
++            "actor.projected_hand_score"
++        } else {
++            "actor.hand_score"
++        };
++        let layer = Self {
++            projected,
++            query: Dense::load(w, "actor.hand_query")?,
++            key: Dense::load(w, "actor.hand_key")?,
++            value: Dense::load(w, "actor.hand_value")?,
++            score: Dense::load(w, output)?,
++        };
++        if layer.query.kernel.len() != 112
++            || layer.key.kernel.len() != 80
++            || layer.value.kernel.len() != 80
++            || layer.score.kernel.len() != 64
++        {
++            return Err("bad hand attention input dimensions".into());
++        }
++        Ok(Some(Box::new(layer)))
++    }
++
++    fn residual(&self, r: &Record, s: &Scratch, candidate: &[&[f32]], group: &[HandPair]) -> f32 {
++        let q = self.query.apply(candidate).map(f32::tanh);
++        let mut pooled = [0.; 32];
++        let mut denom = 0.;
++        for pair in group {
++            // Slot zero is the null follow-up. A graph's node zero can
++            // have a learned bias, so the node must also be masked here.
++            let node = if pair.slot == 0 {
++                &[0.; 32]
++            } else {
++                &s.nodes[r.i(14)[pair.slot] as usize]
++            };
++            let input: [&[f32]; 3] = [node, &s.identity[pair.slot], &pair.features];
++            let k = self.key.apply(&input).map(f32::tanh);
++            let v = self.value.apply(&input).map(f32::tanh);
++            // With bounded Q and K the softmax exponent is in ±sqrt(32).
++            let dot: f32 = q.iter().zip(k).map(|(a, b)| a * b).sum();
++            let weight = (dot * 32f32.sqrt().recip()).exp();
++            add(&mut pooled, &v, weight);
++            denom += weight;
++        }
++        let attended = scaled(&pooled, denom.recip());
++        let interaction: Node = std::array::from_fn(|i| q[i] * attended[i]);
++        self.score.apply(&[&attended, &interaction])[0]
++    }
+ }
+
+ // Reuse all short-lived graph buffers within a worker.
+@@ -56,11 +133,21 @@ impl Actor {
+             return Err("identity layer schema".into());
+         }
+         id_node.kernel.truncate(48);
++        let reverse_key = "actor.reverse_relation_embedding.0";
++        let reverse = w
++            .contains(reverse_key)
++            .then(|| w.rows(reverse_key))
++            .transpose()?;
++        let relation = w.rows("actor.relation_embedding.0")?;
++        if relation.len() != 4 || reverse.as_ref().is_some_and(|r| r.len() != 4) {
++            return Err("expected four v6 relation types per direction".into());
++        }
+         Ok(Self {
+             node: w.rows("actor.node_embedding.0")?,
+             local: w.rows("actor.local_embedding.0")?,
+             context: w.rows("actor.context_embedding.0")?,
+-            relation: w.rows("actor.relation_embedding.0")?,
++            relation,
++            reverse,
+             node_projection: Dense::load(w, "actor.node_projection")?,
+             message: Dense::load(w, "actor.message_projection")?,
+             global: Dense::load(w, "actor.global_projection")?,
+@@ -70,6 +157,7 @@ impl Actor {
+             id_node,
+             id_hidden: Dense::load(w, "identity.hidden")?,
+             id_score: Dense::load(w, "identity.output_layer")?,
++            hand: HandAttention::load(w)?,
+         })
+     }
+
+@@ -123,6 +211,18 @@ impl Actor {
+                     .map(relu);
+                 add(&mut s.messages[a], &m, 1.);
+             }
++            if let Some(reverse) = &self.reverse {
++                // One simultaneous pass. Both directions read the same original
++                // node states and share the projection, but use different types.
++                for &[a, b, k] in r.i(10).as_chunks::<3>().0 {
++                    let (a, b) = (a as usize, b as usize);
++                    let m = self
++                        .message
++                        .apply(&[&s.nodes[b], &s.nodes[a], &reverse[k as usize]])
++                        .map(relu);
++                    add(&mut s.messages[b], &m, 1.);
++                }
++            }
+             for (v, m) in s.nodes.iter_mut().zip(&s.messages) {
+                 add(v, m, 1.);
+             }
+@@ -162,6 +262,12 @@ impl Actor {
+         for (e, &v) in r.i(11).as_chunks::<2>().0.iter().zip(r.f(12)) {
+             add(&mut s.refs[e[0] as usize], &s.nodes[e[1] as usize + 1], v);
+         }
++        let hand_pairs = self
++            .hand
++            .as_ref()
++            .map(|layer| pairs(r, layer.projected))
++            .unwrap_or_default();
++        let mut groups = hand_pairs.chunk_by(|a, b| a.action == b.action).peekable();
+         let mut logits = Vec::with_capacity(choices);
+         for i in 0..choices {
+             let local = bag(r, &self.local, 3, i);
+@@ -196,8 +302,15 @@ impl Actor {
+                     &local,
+                 ])
+                 .map(relu);
+-            logits.push(self.score.apply(&[&z])[0] + self.id_score.apply(&[&y])[0]);
++            let mut score = self.score.apply(&[&z])[0] + self.id_score.apply(&[&y])[0];
++            if let Some(layer) = &self.hand
++                && let Some(group) = groups.next_if(|rows| rows[0].action == i)
++            {
++                score += layer.residual(r, s, &[&g, a, &local, slot(0)], group);
++            }
++            logits.push(score);
+         }
++        debug_assert!(groups.next().is_none());
+         logits
+     }
+ }
+diff --git a/native/belief-search/src/hand.rs b/native/belief-search/src/hand.rs
+new file mode 100644
+index 0000000..c4f7dd7
+--- /dev/null
++++ b/native/belief-search/src/hand.rs
+@@ -0,0 +1,504 @@
++//! Visible-only hand features shared by the CPU actor and PPO's expanded records.
++//! Layout is that of Control's frozen v6 encoder (see direct.rs). The rows have
++//! neither object ids nor labels. Identity slot 0 denotes the empty alternative.
++use crate::encoder::Record;
++
++pub struct HandPair {
++    pub action: usize,
++    pub slot: usize,
++    pub features: [f32; 32],
++}
++
++const PASS: i32 = 109;
++const LAND: i32 = 110;
++const CAST: i32 = 113;
++const PRIORITY: i32 = 27;
++const HAND: i32 = 254;
++const BATTLEFIELD: i32 = 255;
++const SELF: i32 = 261;
++const TAPPED: i32 = 264;
++const LAND_KIND: i32 = 271;
++
++#[derive(Clone, Copy)]
++struct Row<'a> {
++    cols: &'a [i32],
++    weights: &'a [f32],
++}
++
++fn row<'a>(r: &'a Record, table: usize, index: usize) -> Row<'a> {
++    let offsets = r.i(table);
++    let range = offsets[index] as usize..offsets[index + 1] as usize;
++    Row {
++        cols: &r.i(table + 1)[range.clone()],
++        weights: &r.f(table + 2)[range],
++    }
++}
++
++impl Row<'_> {
++    fn has(self, k: i32) -> bool {
++        self.cols.contains(&k)
++    }
++
++    // Positive counts are encoded as ln(1+n)/5. Zero magnitudes are omitted.
++    fn count(self, k: i32) -> i32 {
++        self.cols
++            .iter()
++            .position(|&c| c == k)
++            .map_or(0, |i| (self.weights[i] * 5.).exp_m1().round() as i32)
++    }
++
++    // Several special actions are flattened to the v6 AnnounceCast code,
++    // including room unlocks and split cards. The runtime flags disambiguate
++    // them. Leave those logits alone, as with other nonordinary actions.
++    fn candidate(self) -> Option<i32> {
++        let kind = self.cols[0];
++        (matches!(kind, PASS | LAND | CAST) && !self.cols.iter().any(|k| matches!(k, 1119..=1220)))
++            .then_some(kind)
++    }
++
++    fn own_visible(self) -> bool {
++        // Exclude face-down, unknown-controller and unknown-identity rows.
++        self.has(SELF) && !self.cols.iter().any(|k| matches!(k, 523 | 526 | 528))
++    }
++
++    fn spell_cost(self) -> Option<Cost> {
++        // Printed cost only. No X, unusual symbols, modes, optional, reduced,
++        // alternative or additional costs. Conditional effects needn't change cost.
++        if !self.has(1)
++            || !self.has(2)
++            || self.has(LAND_KIND)
++            || self
++                .cols
++                .iter()
++                .any(|k| matches!(k, 8 | 11..=15 | 17 | 18 | 21 | 22 | 73..=87))
++            || !(174..=186).step_by(2).all(|k| self.has(k))
++        {
++            return None;
++        }
++        Some(Cost {
++            colors: std::array::from_fn(|i| self.count(175 + 2 * i as i32)),
++            generic: self.count(173),
++        })
++    }
++
++    fn produces(self) -> usize {
++        (0..6).fold(0, |bits, c| bits | (usize::from(self.has(165 + c)) << c))
++    }
++
++    fn entry(self) -> Option<usize> {
++        // A deterministic tapped land adds zero untapped sources. Do not
++        // speculate about choices, life payments, entry triggers or filters.
++        if !self.has(28) || !self.has(2) || self.has(24) || self.has(8) {
++            return None;
++        }
++        if self.has(23) {
++            return Some(0);
++        }
++        let colors = self.produces();
++        (self.has(116)
++            && self.has(135)
++            && colors != 0
++            && self.count(231) == 1
++            && !self
++                .cols
++                .iter()
++                .any(|k| matches!(k, 16..=18 | 21 | 25 | 26 | 88 | 117..=123)))
++        .then_some(colors)
++    }
++}
++
++#[derive(Clone, Copy, Default)]
++struct Cost {
++    colors: [i32; 6], // W, U, B, R, G, C (true colorless)
++    generic: i32,
++}
++
++// Hall's matching condition for six colors. For every subset S of colors,
++// cover[S] counts units able to produce *any* color in S, once per unit.
++// A payment fits iff every subset's demand fits and total mana also covers
++// generic costs. Subtracting the first payment from those bounds preserves
++// all legal ways to pay it, including spending generic mana from either land.
++#[derive(Clone, Copy)]
++struct Pool {
++    cover: [i32; 64],
++    total: i32,
++}
++impl Pool {
++    fn empty() -> Self {
++        Self {
++            cover: [0; 64],
++            total: 0,
++        }
++    }
++
++    fn add(&mut self, mask: usize, units: i32) {
++        if mask == 0 || units == 0 {
++            return;
++        }
++        self.total += units;
++        for (set, bound) in self.cover.iter_mut().enumerate() {
++            if set & mask != 0 {
++                *bound += units;
++            }
++        }
++    }
++
++    fn pay(mut self, cost: Cost) -> Option<Self> {
++        self.total -= cost.generic + cost.colors.iter().sum::<i32>();
++        if self.total < 0 {
++            return None;
++        }
++        let mut demand = [0; 64];
++        for set in 1usize..64 {
++            demand[set] = demand[set & (set - 1)] + cost.colors[set.trailing_zeros() as usize];
++            self.cover[set] -= demand[set];
++            if self.cover[set] < 0 {
++                return None;
++            }
++        }
++        Some(self)
++    }
++
++    // Independent maxima, not a jointly spendable color vector. The final
++    // channel gives the total number of units. Scale like the encoder.
++    fn reach(&self, out: &mut [f32]) {
++        let mut available = [self.total; 7];
++        for (mut set, &bound) in self.cover.iter().enumerate() {
++            while set > 0 {
++                let c = set.trailing_zeros() as usize;
++                available[c] = available[c].min(bound);
++                set &= set - 1;
++            }
++        }
++        for (value, n) in out.iter_mut().zip(available) {
++            *value = (n as f32).ln_1p() / 5.;
++        }
++    }
++}
++
++#[derive(Default)]
++struct Source {
++    slot: usize,
++    mask: usize,
++    unmapped_tap: bool,
++    granted_only: bool,
++}
++
++// Treat the announced and activated versions of the same ability, and all
++// its color alternatives, as ONE source. Use actual slots (buffer 15), never
++// interned role rows (buffer 9), which can merge different copies of a card.
++fn resources(r: &Record, actions: &[Row], slots: usize) -> (Pool, bool, bool) {
++    let mut pool = Pool::empty();
++    let hero = row(r, 0, 1);
++    for c in 0..6 {
++        pool.add(1 << c, hero.count(390 + c * 2));
++    }
++    // Actor's restricted floating mana lots, excluding opponent and treasure.
++    let mut known = !r
++        .i(7)
++        .iter()
++        .any(|&k| (536..632).contains(&k) && (k - 536) % 24 < 12 && k % 2 == 0);
++    let mut land_sensitive = false;
++    let mut sources: Vec<Source> = Vec::new();
++    for (a, &action) in actions.iter().enumerate() {
++        let kind = action.cols[0];
++        match kind {
++            111 | 112 | 150 | 156 => (),
++            144 | 145 | 147 | 148 => {
++                known = false;
++                continue;
++            }
++            _ => continue,
++        }
++        let slot = r.i(15)[3 * a] as usize;
++        if !(3..=slots).contains(&slot) {
++            known = false;
++            continue;
++        }
++        let i = sources
++            .iter()
++            .position(|s| s.slot == slot)
++            .unwrap_or_else(|| {
++                sources.push(Source {
++                    slot,
++                    granted_only: true,
++                    ..Source::default()
++                });
++                sources.len() - 1
++            });
++        let source = &mut sources[i];
++        source.granted_only &= kind == 112;
++        source.unmapped_tap |= !action.has(231);
++        let mut amount = 0;
++        for c in 0..6 {
++            let units = action.count(230 + c * 2);
++            if units != 0 {
++                source.mask |= 1 << c;
++                amount += units;
++            }
++        }
++        known &= amount <= 1 && !action.has(1116) && !action.has(1227) && !action.has(1228);
++    }
++
++    for source in sources {
++        let node = row(r, 0, source.slot);
++        if node.has(TAPPED) {
++            continue;
++        }
++        if !node.own_visible() || !node.has(BATTLEFIELD) {
++            known = false;
++            continue;
++        }
++        let printed = node.produces();
++        let mut mask = source.mask;
++        // v6 sometimes omits the default basic tap on a land. Static colors
++        // are a fallback only for plain taps, never for conditional abilities.
++        if source.unmapped_tap && !node.has(16) && node.has(116) && node.has(135) {
++            mask |= printed;
++        }
++
++        // Frozen Control identities. The ten Verge lands offer only colors
++        // currently unlocked. A new basic land could unlock another one.
++        // Multiversal Passage grants just the already chosen basic land type.
++        let id = r.i(13)[source.slot];
++        let verge = matches!(
++            id,
++            667 | 671 | 1814 | 2044 | 2372 | 3835 | 4531 | 4846 | 5297 | 5377
++        );
++        let passage = id == 3148 && source.granted_only && mask.count_ones() == 1;
++        land_sensitive |= verge && mask != printed;
++        known &= mask != 0
++            && node.has(2)
++            && node.has(135)
++            && node.count(231) == 1
++            && (node.has(116) || passage)
++            && (!node.has(16) || verge || passage)
++            && !node.cols.iter().any(|k| matches!(k, 21 | 25 | 117..=121))
++            && (!node.has(123) || node.has(LAND_KIND));
++        pool.add(mask, 1);
++    }
++    (pool, known, land_sensitive)
++}
++
++/// Grouped by action, each group starting with slot zero. B and C have
++/// identical input layouts. B's last twelve channels remain zero.
++/// 0..7 current WUBRGC reach and total, 7..14 first WUBRGC cost and generic,
++/// 14..17 current affordability (yes/no/unknown), 17..20 known first cost,
++/// known pool, null. 20..27 projected reach and total, 27..32 transition
++/// (gains, stays affordable, loses, stays unaffordable, unknown).
++pub fn pairs(r: &Record, projected: bool) -> Vec<HandPair> {
++    if !r.i(7).contains(&PRIORITY) {
++        return vec![];
++    }
++    let n = r.i(3).len() - 1;
++    if !(0..n).any(|a| matches!(row(r, 3, a).candidate(), Some(LAND | CAST))) {
++        return vec![];
++    }
++    let slots = r.i(18)[0] as usize;
++    let actions: Vec<_> = (0..n).map(|a| row(r, 3, a)).collect();
++    let (now, known, land_sensitive) = resources(r, &actions, slots);
++    let mut hand = Vec::new();
++    for slot in 3..=slots {
++        let node = row(r, 0, slot);
++        if node.has(HAND) && node.own_visible() && !node.has(LAND_KIND) && r.i(13)[slot] > 0 {
++            let cost = node.spell_cost();
++            let affordable = cost.filter(|_| known).map(|cost| now.pay(cost).is_some());
++            hand.push((slot, cost, affordable));
++        }
++    }
++    hand.sort_by_key(|&(slot, _, _)| r.i(13)[slot]);
++    let mut out = Vec::new();
++    let mut base = [0.; 32];
++    now.reach(&mut base[..7]);
++    base[18] = u8::from(known) as f32;
++    for (a, &action) in actions.iter().enumerate() {
++        let Some(kind) = action.candidate() else {
++            continue;
++        };
++        let src = r.i(15)[3 * a] as usize;
++        let first = (3..=slots)
++            .contains(&src)
++            .then(|| row(r, 0, src))
++            .filter(|node| node.has(HAND) && node.own_visible() && r.i(13)[src] > 0);
++        let cost = if kind == CAST {
++            first
++                .filter(|_| !action.has(1116) && !action.has(1227) && !action.has(1228))
++                .and_then(Row::spell_cost)
++        } else {
++            Some(Cost::default())
++        };
++        let mut features = base;
++        if let Some(cost) = cost {
++            for (value, n) in features[7..14]
++                .iter_mut()
++                .zip(cost.colors.into_iter().chain([cost.generic]))
++            {
++                *value = (n as f32).ln_1p() / 5.;
++            }
++            features[17] = 1.;
++        }
++        let after = if !projected || !known {
++            None
++        } else {
++            match kind {
++                PASS => Some(now),
++                CAST => cost.and_then(|cost| now.pay(cost)),
++                LAND if !land_sensitive => first.and_then(Row::entry).map(|colors| {
++                    let mut pool = now;
++                    pool.add(colors, 1);
++                    pool
++                }),
++                _ => None,
++            }
++        };
++        if let Some(pool) = after {
++            pool.reach(&mut features[20..27]);
++        }
++        features[19] = 1.;
++        out.push(HandPair {
++            action: a,
++            slot: 0,
++            features,
++        });
++        features[19] = 0.;
++        for &(slot, second, current) in &hand {
++            if slot == src {
++                continue;
++            }
++            let mut features = features;
++            features[match current {
++                Some(true) => 14,
++                Some(false) => 15,
++                None => 16,
++            }] = 1.;
++            if projected {
++                let next = after
++                    .zip(second)
++                    .map(|(pool, cost)| pool.pay(cost).is_some());
++                features[match (current, next) {
++                    (Some(false), Some(true)) => 27,  // gains
++                    (Some(true), Some(true)) => 28,   // stays affordable
++                    (Some(true), Some(false)) => 29,  // loses
++                    (Some(false), Some(false)) => 30, // stays unaffordable
++                    _ => 31,                          // unknown
++                }] = 1.;
++            }
++            out.push(HandPair {
++                action: a,
++                slot,
++                features,
++            });
++        }
++    }
++    out
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn flexible_source_cannot_be_spent_twice() {
++        let mut pool = Pool::empty();
++        pool.add(0b000011, 1);
++        pool.add(0b000100, 1);
++        let white = Cost {
++            colors: [1, 0, 0, 0, 0, 0],
++            generic: 0,
++        };
++        let blue = Cost {
++            colors: [0, 1, 0, 0, 0, 0],
++            generic: 0,
++        };
++        assert!(pool.pay(blue).is_some());
++        let rest = pool.pay(white).unwrap();
++        assert_eq!(rest.total, 1);
++        assert!(rest.pay(blue).is_none());
++        let mut reach = [0.; 7];
++        rest.reach(&mut reach);
++        assert_eq!(reach[..2], [0., 0.]);
++        assert!(reach[2] > 0.);
++    }
++
++    #[test]
++    fn generic_allocation_preserves_either_follow_up_but_not_both() {
++        let mut pool = Pool::empty();
++        pool.add(1, 1);
++        pool.add(32, 1);
++        let rest = pool
++            .pay(Cost {
++                generic: 1,
++                ..Cost::default()
++            })
++            .unwrap();
++        for colors in [[1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 1]] {
++            assert!(rest.pay(Cost { colors, generic: 0 }).is_some());
++            assert!(rest.pay(Cost { colors, generic: 1 }).is_none());
++        }
++        assert!(
++            rest.pay(Cost {
++                colors: [0, 1, 0, 0, 0, 0],
++                generic: 0
++            })
++            .is_none()
++        );
++    }
++
++    #[test]
++    fn conditional_entry_and_alternate_costs_are_unknown() {
++        let one = 2f32.ln() / 5.;
++        let land = Row {
++            cols: &[2, 28, 116, 135, 167, 231],
++            weights: &[1., 1., 1., 1., 1., one],
++        };
++        assert_eq!(land.entry(), Some(4));
++        assert_eq!(
++            Row {
++                cols: &[2, 28, 23],
++                weights: &[]
++            }
++            .entry(),
++            Some(0)
++        );
++        assert_eq!(
++            Row {
++                cols: &[2, 28, 23, 24],
++                weights: &[]
++            }
++            .entry(),
++            None
++        );
++        let mut cols = vec![1, 2, 174, 176, 178, 179, 180, 182, 184, 186];
++        let weights = [1., 1., 1., 1., 1., one, 1., 1., 1., 1., 1.];
++        assert_eq!(
++            Row {
++                cols: &cols,
++                weights: &weights
++            }
++            .spell_cost()
++            .unwrap()
++            .colors,
++            [0, 0, 1, 0, 0, 0]
++        );
++        for flag in [11, 12, 13, 14, 15, 17, 18, 21, 22, 73, 83, 87] {
++            cols.push(flag);
++            assert!(
++                Row {
++                    cols: &cols,
++                    weights: &weights
++                }
++                .spell_cost()
++                .is_none()
++            );
++            cols.pop();
++        }
++        assert_eq!(
++            Row {
++                cols: &[CAST, 1197],
++                weights: &[]
++            }
++            .candidate(),
++            None
++        );
++    }
++}
+diff --git a/native/belief-search/src/net.rs b/native/belief-search/src/net.rs
+index 5db3953..a621f21 100644
+--- a/native/belief-search/src/net.rs
++++ b/native/belief-search/src/net.rs
+@@ -21,6 +21,10 @@ impl FromIterator<(String, (Vec<usize>, Vec<f32>))> for Weights {
+ }
+
+ impl Weights {
++    pub fn contains(&self, key: &str) -> bool {
++        self.0.contains_key(key)
++    }
++
+     pub fn read(path: &Path) -> Result<Self> {
+         let index: BTreeMap<String, (usize, Vec<usize>)> = json(path.join("tables.json"))?;
+         let bytes = fs::read(path.join("weights.f32")).map_err(|e| e.to_string())?;
+diff --git a/native/search-learner/Cargo.lock b/native/search-learner/Cargo.lock
+index 23c5cca..a2921cb 100644
+--- a/native/search-learner/Cargo.lock
++++ b/native/search-learner/Cargo.lock
+@@ -479,6 +479,7 @@ dependencies = [
+  "flate2",
+  "serde",
+  "serde_json",
++ "sha2",
+  "tch",
+ ]
+
+diff --git a/native/search-learner/Cargo.toml b/native/search-learner/Cargo.toml
+index 64b4ab0..07b8233 100644
+--- a/native/search-learner/Cargo.toml
++++ b/native/search-learner/Cargo.toml
+@@ -11,6 +11,7 @@ publish = false
+ flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+ serde = { version = "1", features = ["derive"] }
+ serde_json = { version = "1", features = ["arbitrary_precision"] }
++sha2 = "0.10"
+ tch = "=0.22.0"
+
+ [build-dependencies]
+diff --git a/native/search-learner/src/ppo_data.rs b/native/search-learner/src/ppo_data.rs
+index ac01264..9fa9db2 100644
+--- a/native/search-learner/src/ppo_data.rs
++++ b/native/search-learner/src/ppo_data.rs
+@@ -215,6 +215,9 @@ impl Data {
+                 .sum::<usize>()
+     }
+     pub fn load(paths: &[PathBuf]) -> Result<Self> {
++        Self::load_for(paths, false)
++    }
++    pub(super) fn load_for(paths: &[PathBuf], unified: bool) -> Result<Self> {
+         let mut data = Self::default();
+         let mut unique = std::collections::HashSet::new();
+         let mut decoded = Vec::new();
+@@ -238,7 +241,7 @@ impl Data {
+             } else {
+                 &bytes
+             };
+-            data.append(input)
++            data.append_for(input, unified)
+                 .map_err(|e| format!("{}: {e}", path.display()))?;
+         }
+         if data.decisions.is_empty() {
+@@ -249,10 +252,15 @@ impl Data {
+         }
+         Ok(data)
+     }
++    #[cfg(test)]
+     pub(super) fn append(&mut self, bytes: &[u8]) -> Result<()> {
++        self.append_for(bytes, false)
++    }
++    pub(super) fn append_for(&mut self, bytes: &[u8], unified: bool) -> Result<()> {
+         let mut src = Cursor(bytes);
+-        if src.take(8)? != b"BSPPO001" {
+-            return Err("unsupported trace".into());
++        let expected = if unified { b"BSPPO002" } else { b"BSPPO001" };
++        if src.take(8)? != expected {
++            return Err("unexpected proposal trace version for baseline".into());
+         }
+         let reward = src.u32()? as i32;
+         if !(-1..=1).contains(&reward) {
+@@ -270,6 +278,17 @@ impl Data {
+                 return Err("invalid decision order".into());
+             }
+             last = Some(rev);
++            // One visible seat-relative baseline for the whole strategic
++            // decision, before any conditional sampling or search override.
++            let old_value = if unified {
++                let value = f32::from_bits(src.u32()?);
++                if !(-1.0..=1.0).contains(&value) {
++                    return Err("invalid unified PPO baseline".into());
++                }
++                value
++            } else {
++                0.
++            };
+             let size = src.u32()? as usize;
+             src.take(size)?; // Sealed audit metadata stays out of training.
+             let factors = src.u32()?;
+@@ -287,7 +306,7 @@ impl Data {
+                 seat,
+                 flags,
+                 outcome: if seat == 0 { reward } else { -reward } as f32,
+-                old_value: 0.,
++                old_value,
+                 advantage: 0.,
+             });
+         }
+@@ -335,6 +354,54 @@ impl Data {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn unified_baseline_is_signed_and_decision_scoped() {
++        let mut bytes = b"BSPPO002".to_vec();
++        let put = |v: &mut Vec<u8>, n: u32| v.extend(n.to_le_bytes());
++        // Seat 1 loses. Its proposal has two conditional draws and exactly
++        // one baseline, recorded before the intervention flag was known.
++        for n in [1, 1, 1, 15, 7, 0] {
++            put(&mut bytes, n);
++        }
++        let pos = bytes.len();
++        for n in [(-0.25f32).to_bits(), 0, 2] {
++            put(&mut bytes, n);
++        }
++        for _ in 0..2 {
++            put(&mut bytes, 0);
++            put(&mut bytes, 2);
++            bytes.extend(0.5f64.to_le_bytes());
++            bytes.extend(0.5f64.to_le_bytes());
++            for k in 0..19 {
++                let len = match k {
++                    0 | 6 => 2,
++                    3 => 3,
++                    9 | 15 => 6,
++                    13 | 14 => 1,
++                    18 => 4,
++                    _ => 0,
++                };
++                put(&mut bytes, len);
++                for _ in 0..len {
++                    put(&mut bytes, 0);
++                }
++            }
++        }
++        let mut d = Data::default();
++        d.append_for(&bytes, true).unwrap();
++        assert_eq!(d.decisions.len(), 1);
++        assert_eq!(d.decisions[0].factors, 0..2);
++        assert_eq!(d.decisions[0].old_value, -0.25);
++        assert_eq!(d.gae(false).unwrap().0, -0.75);
++        assert!(Data::default().append(&bytes).is_err());
++        for bad in [f32::NAN, f32::INFINITY, -1.01, 1.01] {
++            bytes[pos..pos + 4].copy_from_slice(&bad.to_le_bytes());
++            assert!(Data::default().append_for(&bytes, true).is_err());
++        }
++        bytes[..8].copy_from_slice(b"BSPPO001");
++        assert!(Data::default().append_for(&bytes, true).is_err());
++    }
++
+     #[test]
+     fn seat_relative_gae() {
+         let mut data = Data::default();

@@ -1,3 +1,14 @@
+# Unified C PPO defaults
+
+For new Unified C PPO runs, use `scripts/unified/rl/ppo.py` with a target
+of **4,096 decisions per minibatch**, policy and shared-weight learning rate
+**1.2e-5**, and auxiliary learning rate **2.4e-4**. Use the balanced sampler
+that covers every fitting example once per pass. Keep two passes per round
+and the KL rollback checks. In new runs, reductions apply only within the
+current round. Save the base rates with the updated Adam moments and step
+counts. Resume each run with its recorded protocol, including persistent
+reductions for versions 1 and 2. See `scripts/unified/rl/README.md`.
+
 # Hartford experiment defaults
 
 For new Hartford PPO experiments, use the diverse opponent recipe unless the
